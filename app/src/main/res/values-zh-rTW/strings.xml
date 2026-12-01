@@ -78,7 +78,7 @@
   <string name="assistant_page_local_tools_clipboard_title">剪貼簿</string>
   <string name="assistant_page_local_tools_javascript_engine_desc">使用 QuickJS 引擎執行 JavaScript 代碼，進行計算和腳本處理</string>
   <string name="assistant_page_local_tools_javascript_engine_title">JavaScript 引擎</string>
-  <string name="assistant_page_local_tools_time_info_desc">從裝置取得目前日期、星期、時間與時區資訊</string>
+  <string name="assistant_page_local_tools_time_info_desc">取得目前日期、星期、時間與時區資訊</string>
   <string name="assistant_page_local_tools_time_info_title">時間資訊</string>
   <string name="assistant_page_local_tools_tts_desc">讓 AI 使用您所選的 TTS 服務為您朗讀文字</string>
   <string name="assistant_page_local_tools_tts_title">文字轉語音</string>
@@ -1939,4 +1939,17 @@
   <string name="quick_start_page_deepseek_import_desc">選擇上一步下載的 ZIP 檔案。每個聊天都會將目前顯示的分支匯入目前的助理 \"%1$s\"，包括推理和附件。已匯入的聊天會被略過，因此再次匯入是安全的。</string>
   <string name="quick_start_page_deepseek_importing">匯入中…</string>
   <string name="quick_start_page_deepseek_import_another">匯入另一個 ZIP</string>
+
+  <string name="mcp_picker_dynamic_tools_notice">已啟用動態工具：設定裡啟用的 MCP 工具都會按需提供給模型，無論下方開關是否開啟。</string>
+  <string name="setting_tools_dynamic_desc">MCP 工具不再全量傳送，改由模型自行檢索呼叫，更省上下文；內建工具始終傳送。</string>
+  <string name="setting_tools_shell_overtime_desc">指令執行超時提醒。沒開自動停止時，指令會繼續執行。</string>
+  <string name="setting_tools_open_in_file_manager_desc">在 MT管理器或系統「檔案」中檢視這些目錄</string>
+  <string name="setting_tools_open_in_file_manager_steps">儲存授權必須由檔案管理員發起。在 MT管理器中：開啟側邊欄 → 新增本機儲存 → 選擇 RikkaHub。之後會出現第二個 RikkaHub 儲存空間，其中包含終端目錄。</string>
+  <string name="setting_tools_shell_background_enabled_desc">允許把開發、監聽、長建置等工作放到背景執行，結束後再通知，不佔用對話。</string>
+  <string name="setting_tools_shell_background_notify_desc">背景指令結束或被停止時，自動插入一則提示，通知 AI 繼續。</string>
+  <string name="setting_page_tool_prompts_desc">編輯內建工具的描述</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">始終傳送提示詞的工具名稱</string>
+  <string name="setting_tools_local_tools_desc">AI 可以呼叫的裝置能力</string>
+  <string name="setting_tools_local_tools_count">已開啟%1$d個</string>
+  <string name="setting_tools_always_loaded_dialog_desc">始終傳送提示詞的工具名稱。每行一條，支援萬用字元 * 與 ?</string>
 </resources>

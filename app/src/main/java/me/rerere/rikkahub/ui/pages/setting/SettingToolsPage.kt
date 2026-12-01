@@ -57,9 +57,7 @@ import me.rerere.hugeicons.stroke.FolderCode
 import me.rerere.hugeicons.stroke.FolderOpen
 import me.rerere.hugeicons.stroke.MessageQuestion
 import me.rerere.hugeicons.stroke.PencilEdit01
-import me.rerere.hugeicons.stroke.Pin
 import me.rerere.hugeicons.stroke.Search01
-import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.hugeicons.stroke.Tools
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -226,20 +224,24 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
 
             // ① 动态工具：只影响发出去的提示词体积，放在最上面
             item("dynamic") {
-                CardGroup(title = { Text(stringResource(R.string.setting_tools_dynamic_title)) }) {
+                CardGroup(
+                    title = { Text(stringResource(R.string.setting_tools_dynamic_title)) },
+                    toolNameDisplay = settings.toolNameDisplay,
+                ) {
                     switchItem(
                         checked = settings.dynamicToolsEnabled,
                         onCheckedChange = { enabled ->
                             vm.updateSettings { it.copy(dynamicToolsEnabled = enabled) }
                         },
                         supportingContent = { Text(stringResource(R.string.setting_tools_dynamic_desc)) },
+                        // 动态工具由模型通过 search_tools 检索、call_tool 执行，适配工具标识符显示
+                        toolNames = listOf("search_tools", "call_tool"),
                         headlineContent = { Text(stringResource(R.string.setting_tools_dynamic_title)) },
                     )
                     // 快速入门不展示「始终加载」这类高级项
                     if (!quickStartMode && settings.dynamicToolsEnabled) {
                         item(
                             onClick = { alwaysLoadedDialogVisible = true },
-                            leadingContent = { CardGroupIcon(HugeIcons.Pin) },
                             supportingContent = {
                                 val count = settings.dynamicToolsAlwaysLoaded.size
                                 Text(
@@ -284,7 +286,9 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
                         item(
                             onClick = { navController.navigate(Screen.SettingLocalTools) },
                             leadingContent = { CardGroupIcon(HugeIcons.Tools) },
-                            supportingContent = { Text(stringResource(R.string.setting_tools_local_tools_desc)) },
+                            supportingContent = {
+                                Text(stringResource(R.string.setting_tools_local_tools_count, settings.localTools.size))
+                            },
                             headlineContent = { Text(stringResource(R.string.setting_tools_all_local_tools)) },
                             trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
                         )
@@ -383,7 +387,12 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
                             headlineContent = { Text(stringResource(R.string.setting_tools_shell_background_limit)) },
                             trailingContent = {
                                 if (backgroundEnabled) {
-                                    Text(settings.shellBackgroundMaxRunning.toString())
+                                    // 与超时阈值相同的样式（bodyLarge + primary）
+                                    Text(
+                                        text = settings.shellBackgroundMaxRunning.toString(),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             },
                         )
@@ -401,7 +410,6 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
                     if (!quickStartMode) {
                         item(
                             onClick = { approvalDialogVisible = true },
-                            leadingContent = { CardGroupIcon(HugeIcons.Tick01) },
                             supportingContent = { Text(stringResource(R.string.setting_tools_tool_approval_desc)) },
                             headlineContent = { Text(stringResource(R.string.setting_tools_tool_approval)) },
                             trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
@@ -913,7 +921,7 @@ private fun AlwaysLoadedDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = stringResource(R.string.setting_tools_dynamic_always_loaded_desc),
+                    text = stringResource(R.string.setting_tools_always_loaded_dialog_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

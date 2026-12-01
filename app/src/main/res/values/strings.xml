@@ -82,7 +82,7 @@
   <string name="assistant_page_local_tools_clipboard_title">Clipboard</string>
   <string name="assistant_page_local_tools_javascript_engine_desc">Execute JavaScript code with QuickJS engine for calculations and scripting</string>
   <string name="assistant_page_local_tools_javascript_engine_title">JavaScript Engine</string>
-  <string name="assistant_page_local_tools_time_info_desc">Get current date, weekday, time, and timezone info from the device</string>
+  <string name="assistant_page_local_tools_time_info_desc">Get the current date, weekday, time, and timezone</string>
   <string name="assistant_page_local_tools_time_info_title">Time Info</string>
   <string name="assistant_page_local_tools_tts_desc">Let the AI read text aloud to you using your selected TTS service</string>
   <string name="assistant_page_local_tools_tts_title">Text to Speech</string>
@@ -505,7 +505,7 @@
   <string name="language_spanish">🇪🇸 Español</string>
   <string name="language_traditional_chinese">🇨🇳 繁體中文</string>
   <string name="mcp_picker_syncing">Syncing MCP servers...</string>
-  <string name="mcp_picker_dynamic_tools_notice">Dynamic tools are on: tools from every enabled MCP server are available to the model on demand, even the ones switched off below.</string>
+  <string name="mcp_picker_dynamic_tools_notice">Dynamic tools are on: tools from every enabled MCP server are available to the model on demand, regardless of whether the switches below are on.</string>
   <string name="mcp_picker_title">MCP Servers</string>
   <string name="menu">Menu</string>
   <string name="menu_page_afternoon_greeting">Good afternoon\uD83D\uDC4B</string>
@@ -1283,9 +1283,10 @@
   <string name="setting_tools_workspace_desc">%1$d enabled</string>
   <string name="setting_tools_workspace_desc_none">Off</string>
   <string name="setting_tools_dynamic_title">Dynamic tools</string>
-  <string name="setting_tools_dynamic_desc">MCP tools are not sent with every request. The model finds them with search_tools and runs them with call_tool, which keeps prompts short and saves tokens. Built-in tools are always sent.</string>
+  <string name="setting_tools_dynamic_desc">MCP tools are no longer sent in full; the model retrieves and calls them on its own, saving context. Built-in tools are always sent.</string>
   <string name="setting_tools_dynamic_always_loaded">Always loaded</string>
-  <string name="setting_tools_dynamic_always_loaded_desc">Tool names that stay in every request, one pattern per line. Wildcards * and ? are supported.</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">Tool names that are always sent in the prompt.</string>
+  <string name="setting_tools_always_loaded_dialog_desc">Tool names that are always sent in the prompt, one per line. Wildcards * and ? are supported.</string>
   <string name="setting_tools_search_placeholder">Search tool settings</string>
   <string name="setting_tools_search_empty">No matching tool settings</string>
   <string name="setting_tools_group_common">Common Tools</string>
@@ -1300,6 +1301,7 @@
   <string name="setting_tools_tool_approval_empty">No enabled tools need approval settings</string>
   <string name="setting_tools_local_tools">Local Tools</string>
   <string name="setting_tools_local_tools_desc">Device capabilities the AI can call</string>
+  <string name="setting_tools_local_tools_count">%1$d enabled</string>
   <string name="setting_tools_tool_approval">Tool Approval</string>
   <string name="setting_tools_tool_approval_desc">When on, the AI needs your confirmation before calling this tool</string>
   <string name="setting_tools_tool_identifier_display_title">Tool identifiers</string>
@@ -1312,7 +1314,7 @@
   <string name="setting_tools_tool_identifier_copied">Copied</string>
   <string name="setting_tools_tool_identifier_close">Close</string>
   <string name="setting_tools_shell_overtime_threshold">Overtime Notice</string>
-  <string name="setting_tools_shell_overtime_desc">Notify when a command runs longer than this. The command keeps running unless auto-stop is on.</string>
+  <string name="setting_tools_shell_overtime_desc">Notify when a command runs longer than this. Unless auto-stop is on, the command keeps running.</string>
   <string name="setting_tools_shell_auto_stop">Stop Command on Overtime</string>
   <string name="setting_tools_shell_auto_stop_desc">Stop the whole command once the threshold is reached</string>
   <string name="setting_tools_overtime_unlimited">Unlimited</string>
@@ -1320,7 +1322,7 @@
   <string name="setting_tools_terminal_dir">Terminal Directory</string>
   <string name="setting_tools_terminal_root">RikkaHub Terminal</string>
   <string name="setting_tools_open_in_file_manager">Open in File Manager</string>
-  <string name="setting_tools_open_in_file_manager_desc">Reveal these folders in MT Manager or the system Files app</string>
+  <string name="setting_tools_open_in_file_manager_desc">View these folders in MT Manager or the system Files app</string>
   <string name="setting_tools_open_in_file_manager_steps">Storage access must be granted by the file manager itself. In MT Manager: open the sidebar → Add local storage → choose RikkaHub. Then a second RikkaHub storage appears with the terminal folders.</string>
   <string name="workspace_tool_read_file">Read File</string>
   <string name="workspace_tool_read_file_desc">Read text and image files from the workspace</string>
@@ -2208,11 +2210,11 @@
   <string name="workspace_detail_install_complete">Installation complete</string>
   <string name="workspace_terminal_not_installed">Please install Rootfs first</string>
   <string name="setting_tools_shell_background_enabled">Allow background commands</string>
-  <string name="setting_tools_shell_background_enabled_desc">Let the AI move long-running commands (dev servers, watchers, builds) to the background and keep chatting. You will be notified when they finish.</string>
+  <string name="setting_tools_shell_background_enabled_desc">Let long-running tasks (dev servers, watchers, builds) run in the background and notify you when they finish, without blocking the conversation.</string>
   <string name="setting_tools_shell_background_limit">Concurrent limit</string>
   <string name="setting_tools_shell_background_limit_desc">Maximum background commands running at the same time in one conversation.</string>
   <string name="setting_tools_shell_background_notify">Notify when finished</string>
-  <string name="setting_tools_shell_background_notify_desc">Insert a message into the conversation when a background command exits or is stopped, so the AI can continue.</string>
+  <string name="setting_tools_shell_background_notify_desc">When a background command exits or is stopped, automatically insert a message to tell the AI to continue.</string>
   <string name="tool_ui_shell_background_status">Task %1$s · %2$s</string>
   <string name="tool_ui_shell_log_path">Log: %1$s</string>
   <string name="tool_ui_shell_output">Background output · %1$s</string>
@@ -2269,7 +2271,7 @@
   <string name="chat_message_tool_phone_use_list_apps">List apps</string>
   <string name="chat_message_tool_phone_use_wait">Wait %1$s seconds</string>
   <string name="setting_page_tool_prompts">Tool Prompts</string>
-  <string name="setting_page_tool_prompts_desc">Edit the descriptions and system prompts of built-in tools</string>
+  <string name="setting_page_tool_prompts_desc">Edit the descriptions of built-in tools</string>
   <string name="tool_prompts_workspace_desc">Template injected when a workspace is declared</string>
   <string name="tool_prompts_tools_count">%1$d tools</string>
   <string name="tool_prompts_modified">Modified</string>

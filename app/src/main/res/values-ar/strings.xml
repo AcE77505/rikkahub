@@ -92,7 +92,7 @@
   <string name="assistant_page_local_tools_screen_time_desc">السماح للذكاء الاصطناعي بقراءة وقت استخدام تطبيقاتك على الشاشة</string>
   <string name="assistant_page_local_tools_screen_time_permission_required">يرجى منح إذن الوصول إلى الاستخدام في الإعدادات لاستخدام وقت الشاشة</string>
   <string name="assistant_page_local_tools_screen_time_title">وقت الشاشة</string>
-  <string name="assistant_page_local_tools_time_info_desc">الحصول على التاريخ الحالي ويوم الأسبوع والوقت ومعلومات المنطقة الزمنية من الجهاز</string>
+  <string name="assistant_page_local_tools_time_info_desc">الحصول على التاريخ الحالي ويوم الأسبوع والوقت ومعلومات المنطقة الزمنية</string>
   <string name="assistant_page_local_tools_time_info_title">معلومات الوقت</string>
   <string name="assistant_page_local_tools_tts_desc">اجعل الذكاء الاصطناعي يقرأ لك النص بصوت عالٍ باستخدام خدمة TTS التي اخترتها</string>
   <string name="assistant_page_local_tools_tts_title">تحويل النص إلى كلام</string>
@@ -1939,4 +1939,17 @@
   <string name="quick_start_card_desc">يحتاج RikkaHub إلى مزوّد نماذج للدردشة. اتبع البدء السريع لإعداد مزوّد ونموذج افتراضي، أو انقل سجل محادثاتك من DeepSeek.</string>
   <string name="setting_page_quick_start">البدء السريع</string>
   <string name="setting_page_quick_start_desc">أعدّ المزوّدين والنماذج خطوة بخطوة، أو قم بالترحيل من DeepSeek</string>
+
+  <string name="mcp_picker_dynamic_tools_notice">الأدوات الديناميكية مفعّلة: أدوات كل خادم MCP مفعّل متاحة للنموذج عند الطلب، بغض النظر عن حالة المفاتيح أدناه.</string>
+  <string name="setting_tools_dynamic_desc">لم تعد أدوات MCP تُرسل بالكامل؛ يسترجعها النموذج ويستدعيها بنفسه، ما يوفر السياق. الأدوات المدمجة تُرسل دائمًا.</string>
+  <string name="setting_tools_shell_overtime_desc">التنبيه عند تجاوز مدة تنفيذ الأمر. ما لم يكن الإيقاف التلقائي مفعّلًا، سيستمر الأمر في العمل.</string>
+  <string name="setting_tools_open_in_file_manager_desc">عرض هذه المجلدات في MT Manager أو تطبيق الملفات بالنظام</string>
+  <string name="setting_tools_open_in_file_manager_steps">يجب أن يمنح مدير الملفات نفسه إذن الوصول إلى التخزين. في MT Manager: افتح الشريط الجانبي → إضافة تخزين محلي → اختر RikkaHub. عندها يظهر تخزين RikkaHub ثانٍ يحتوي على مجلدات الطرفية.</string>
+  <string name="setting_tools_shell_background_enabled_desc">السماح بتشغيل المهام الطويلة (خوادم التطوير والمراقبة والبناء) في الخلفية وإشعارك عند انتهائها دون إشغال المحادثة.</string>
+  <string name="setting_tools_shell_background_notify_desc">عند انتهاء أمر خلفي أو إيقافه، إدراج رسالة تلقائيًا لإخبار الذكاء الاصطناعي بالمتابعة.</string>
+  <string name="setting_page_tool_prompts_desc">تعديل أوصاف الأدوات المدمجة</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">أسماء الأدوات التي تُرسل دائمًا في التوجيه</string>
+  <string name="setting_tools_local_tools_desc">قدرات الجهاز التي يمكن للذكاء الاصطناعي استدعاؤها</string>
+  <string name="setting_tools_local_tools_count">مفعّل: %1$d</string>
+  <string name="setting_tools_always_loaded_dialog_desc">أسماء الأدوات التي تُرسل دائمًا في التوجيه، اسم واحد في كل سطر. تدعم أحرف البدل * و ?</string>
 </resources>

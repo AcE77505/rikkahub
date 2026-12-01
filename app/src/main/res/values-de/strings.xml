@@ -28,7 +28,7 @@
   <string name="assistant_page_local_tools_clipboard_title">Zwischenablage</string>
   <string name="assistant_page_local_tools_javascript_engine_desc">JavaScript-Code mit der QuickJS-Engine für Berechnungen und Skripte ausführen</string>
   <string name="assistant_page_local_tools_javascript_engine_title">JavaScript-Engine</string>
-  <string name="assistant_page_local_tools_time_info_desc">Aktuelles Datum, Wochentag, Uhrzeit und Zeitzone vom Gerät abrufen</string>
+  <string name="assistant_page_local_tools_time_info_desc">Aktuelles Datum, Wochentag, Uhrzeit und Zeitzone abrufen</string>
   <string name="assistant_page_local_tools_time_info_title">Zeitinformationen</string>
   <string name="assistant_page_chat_background">Chat-Hintergrund</string>
   <string name="assistant_page_chat_background_desc">Hintergrundbild für die Chat-Seite des Assistenten festlegen</string>
@@ -1939,4 +1939,17 @@
   <string name="quick_start_card_desc">RikkaHub benötigt einen Modellanbieter zum Chatten. Folge dem Schnellstart, um einen Anbieter und ein Standardmodell einzurichten, oder migriere deinen Chatverlauf von DeepSeek.</string>
   <string name="setting_page_quick_start">Schnellstart</string>
   <string name="setting_page_quick_start_desc">Richte Anbieter und Modelle Schritt für Schritt ein oder migriere von DeepSeek</string>
+
+  <string name="mcp_picker_dynamic_tools_notice">Dynamische Tools sind aktiv: Tools aller aktivierten MCP-Server stehen dem Modell bei Bedarf zur Verfügung, unabhängig vom Zustand der Schalter unten.</string>
+  <string name="setting_tools_dynamic_desc">MCP-Tools werden nicht mehr vollständig gesendet; das Modell ruft sie selbst ab und auf, was Kontext spart. Integrierte Tools werden immer gesendet.</string>
+  <string name="setting_tools_shell_overtime_desc">Benachrichtigen, wenn ein Befehl länger läuft. Ist die automatische Beendigung aus, läuft der Befehl weiter.</string>
+  <string name="setting_tools_open_in_file_manager_desc">Diese Ordner im MT Manager oder in der System-App „Dateien“ anzeigen</string>
+  <string name="setting_tools_open_in_file_manager_steps">Der Speicherzugriff muss vom Dateimanager selbst erteilt werden. In MT Manager: Seitenleiste öffnen → Lokalen Speicher hinzufügen → RikkaHub auswählen. Danach erscheint ein zweiter RikkaHub-Speicher mit den Terminal-Ordnern.</string>
+  <string name="setting_tools_shell_background_enabled_desc">Lang laufende Aufgaben (Dev-Server, Watcher, Builds) im Hintergrund ausführen und bei Abschluss benachrichtigen, ohne das Gespräch zu blockieren.</string>
+  <string name="setting_tools_shell_background_notify_desc">Wird ein Hintergrundbefehl beendet oder gestoppt, automatisch eine Nachricht einfügen, damit die KI fortfährt.</string>
+  <string name="setting_page_tool_prompts_desc">Beschreibungen integrierter Tools bearbeiten</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">Tool-Namen, die immer im Prompt gesendet werden</string>
+  <string name="setting_tools_local_tools_desc">Gerätefunktionen, die die KI aufrufen kann</string>
+  <string name="setting_tools_local_tools_count">%1$d aktiviert</string>
+  <string name="setting_tools_always_loaded_dialog_desc">Tool-Namen, die immer im Prompt gesendet werden, einer pro Zeile. Platzhalter * und ? werden unterstützt.</string>
 </resources>

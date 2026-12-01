@@ -78,7 +78,7 @@
   <string name="assistant_page_local_tools_clipboard_title">Буфер обмена</string>
   <string name="assistant_page_local_tools_javascript_engine_desc">Выполнение кода JavaScript с помощью движка QuickJS для вычислений и сценариев</string>
   <string name="assistant_page_local_tools_javascript_engine_title">Движок JavaScript</string>
-  <string name="assistant_page_local_tools_time_info_desc">Получить текущую дату, день недели, время и часовой пояс с устройства</string>
+  <string name="assistant_page_local_tools_time_info_desc">Получить текущие дату, день недели, время и часовой пояс</string>
   <string name="assistant_page_local_tools_time_info_title">Информация о времени</string>
   <string name="assistant_page_local_tools_tts_desc">Позвольте ИИ озвучить текст с помощью выбранного вами сервиса TTS</string>
   <string name="assistant_page_local_tools_tts_title">Преобразование текста в речь</string>
@@ -1941,4 +1941,17 @@
   <string name="quick_start_page_deepseek_import_desc">Выберите ZIP-файл из предыдущего шага. Для каждого чата в текущего ассистента \"%1$s\" импортируется отображаемая сейчас ветка, включая рассуждения и вложения. Уже импортированные чаты пропускаются, поэтому повторный импорт безопасен.</string>
   <string name="quick_start_page_deepseek_importing">Импорт…</string>
   <string name="quick_start_page_deepseek_import_another">Импортировать другой ZIP</string>
+
+  <string name="mcp_picker_dynamic_tools_notice">Динамические инструменты включены: инструменты всех включённых MCP-серверов доступны модели по запросу, независимо от состояния переключателей ниже.</string>
+  <string name="setting_tools_dynamic_desc">Инструменты MCP больше не отправляются целиком — модель находит и вызывает их сама, экономя контекст. Встроенные инструменты отправляются всегда.</string>
+  <string name="setting_tools_shell_overtime_desc">Уведомлять, если команда выполняется дольше. Если авто-остановка выключена, команда продолжит работу.</string>
+  <string name="setting_tools_open_in_file_manager_desc">Открыть эти папки в MT Manager или системном приложении «Файлы»</string>
+  <string name="setting_tools_open_in_file_manager_steps">Доступ к хранилищу должен быть выдан самим файловым менеджером. В MT Manager: откройте боковую панель → Добавить локальное хранилище → выберите RikkaHub. Появится второе хранилище RikkaHub с папками терминала.</string>
+  <string name="setting_tools_shell_background_enabled_desc">Разрешить выполнять длительные задачи (серверы разработки, наблюдатели, сборки) в фоне и уведомлять по завершении, не блокируя диалог.</string>
+  <string name="setting_tools_shell_background_notify_desc">Когда фоновая команда завершается или останавливается, автоматически вставлять сообщение, чтобы AI продолжил.</string>
+  <string name="setting_page_tool_prompts_desc">Редактировать описания встроенных инструментов</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">Имена инструментов, всегда отправляемые в промпте</string>
+  <string name="setting_tools_local_tools_desc">Возможности устройства, которые может вызывать AI</string>
+  <string name="setting_tools_local_tools_count">Включено: %1$d</string>
+  <string name="setting_tools_always_loaded_dialog_desc">Имена инструментов, всегда отправляемые в промпте, по одному в строке. Поддерживаются подстановочные знаки * и ?</string>
 </resources>

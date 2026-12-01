@@ -78,7 +78,7 @@
   <string name="assistant_page_local_tools_clipboard_title">クリップボード</string>
   <string name="assistant_page_local_tools_javascript_engine_desc">QuickJSエンジンでJavaScriptコードを実行し、計算とスクリプト処理を行います</string>
   <string name="assistant_page_local_tools_javascript_engine_title">JavaScriptエンジン</string>
-  <string name="assistant_page_local_tools_time_info_desc">デバイスから現在の日付、曜日、時刻、タイムゾーン情報を取得</string>
+  <string name="assistant_page_local_tools_time_info_desc">現在の日付、曜日、時刻、タイムゾーン情報を取得</string>
   <string name="assistant_page_local_tools_time_info_title">時刻情報</string>
   <string name="assistant_page_local_tools_tts_desc">AIが選択したTTSサービスを使ってテキストを読み上げます</string>
   <string name="assistant_page_local_tools_tts_title">テキスト読み上げ</string>
@@ -1941,4 +1941,17 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="quick_start_page_deepseek_import_desc">前の手順の ZIP を選択します。各チャットでは、現在表示されているブランチが、推論と添付ファイルを含めて現在のアシスタント \"%1$s\" にインポートされます。すでにインポート済みのチャットはスキップされるため、再度インポートしても安全です。</string>
   <string name="quick_start_page_deepseek_importing">インポート中…</string>
   <string name="quick_start_page_deepseek_import_another">別の ZIP をインポート</string>
+
+  <string name="mcp_picker_dynamic_tools_notice">動的ツールが有効です：有効な MCP サーバーのツールはすべて、下のスイッチの状態に関係なく、必要に応じてモデルに提供されます。</string>
+  <string name="setting_tools_dynamic_desc">MCP ツールは全量送信されなくなり、モデルが自ら検索・呼び出しを行うためコンテキストを節約できます。組み込みツールは常に送信されます。</string>
+  <string name="setting_tools_shell_overtime_desc">コマンドの実行が超過したときに通知します。自動停止がオフの場合、コマンドは実行を続けます。</string>
+  <string name="setting_tools_open_in_file_manager_desc">これらのフォルダーを MT マネージャーまたはシステムの「ファイル」で表示</string>
+  <string name="setting_tools_open_in_file_manager_steps">ストレージへのアクセス権はファイルマネージャー側から付与する必要があります。MT マネージャーで：サイドバーを開く → ローカルストレージを追加 → RikkaHub を選択。するとターミナルフォルダーを含む 2 つ目の RikkaHub ストレージが表示されます。</string>
+  <string name="setting_tools_shell_background_enabled_desc">開発サーバーや監視、長時間ビルドなどのタスクをバックグラウンドで実行し、完了時に通知します。会話を占有しません。</string>
+  <string name="setting_tools_shell_background_notify_desc">バックグラウンドコマンドが終了または停止したとき、メッセージを自動で挿入して AI に続行を促します。</string>
+  <string name="setting_page_tool_prompts_desc">組み込みツールの説明を編集</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">常にプロンプトに送信するツール名</string>
+  <string name="setting_tools_local_tools_desc">AI が呼び出せるデバイス機能</string>
+  <string name="setting_tools_local_tools_count">%1$d 個有効</string>
+  <string name="setting_tools_always_loaded_dialog_desc">常にプロンプトに送信するツール名。1 行に 1 つ、ワイルドカード * と ? に対応。</string>
 </resources>

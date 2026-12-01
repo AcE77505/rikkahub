@@ -78,7 +78,7 @@
   <string name="assistant_page_local_tools_clipboard_title">클립보드</string>
   <string name="assistant_page_local_tools_javascript_engine_desc">QuickJS 엔진으로 자바스크립트 코드를 실행하여 계산 및 스크립팅 수행</string>
   <string name="assistant_page_local_tools_javascript_engine_title">자바스크립트 엔진</string>
-  <string name="assistant_page_local_tools_time_info_desc">기기에서 현재 날짜, 요일, 시간, 시간대 정보 가져오기</string>
+  <string name="assistant_page_local_tools_time_info_desc">현재 날짜, 요일, 시간, 시간대 정보 가져오기</string>
   <string name="assistant_page_local_tools_time_info_title">시간 정보</string>
   <string name="assistant_page_local_tools_tts_desc">AI가 선택한 TTS 서비스를 사용해 텍스트를 음성으로 읽어줍니다</string>
   <string name="assistant_page_local_tools_tts_title">텍스트 음성 변환</string>
@@ -1941,4 +1941,17 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="quick_start_page_deepseek_import_desc">이전 단계의 ZIP을 선택하세요. 각 채팅에 대해 현재 표시된 브랜치가 추론 및 첨부 파일을 포함하여 현재 어시스턴트 \"%1$s\"로 가져와집니다. 이미 가져온 채팅은 건너뛰므로 다시 가져와도 안전합니다.</string>
   <string name="quick_start_page_deepseek_importing">가져오는 중…</string>
   <string name="quick_start_page_deepseek_import_another">다른 ZIP 가져오기</string>
+
+  <string name="mcp_picker_dynamic_tools_notice">동적 도구가 켜져 있습니다: 활성화된 모든 MCP 서버의 도구가 아래 스위치 상태와 관계없이 필요할 때 모델에 제공됩니다.</string>
+  <string name="setting_tools_dynamic_desc">MCP 도구는 더 이상 전부 전송되지 않고 모델이 직접 검색·호출하여 컨텍스트를 절약합니다. 내장 도구는 항상 전송됩니다.</string>
+  <string name="setting_tools_shell_overtime_desc">명령 실행이 초과되면 알림을 표시합니다. 자동 중지가 꺼져 있으면 명령은 계속 실행됩니다.</string>
+  <string name="setting_tools_open_in_file_manager_desc">이 폴더를 MT 매니저 또는 시스템 파일 앱에서 보기</string>
+  <string name="setting_tools_open_in_file_manager_steps">저장소 접근 권한은 파일 관리자에서 부여해야 합니다. MT 매니저에서: 사이드바 열기 → 로컬 저장소 추가 → RikkaHub 선택. 그러면 터미널 폴더가 포함된 두 번째 RikkaHub 저장소가 나타납니다.</string>
+  <string name="setting_tools_shell_background_enabled_desc">개발 서버, 감시 작업, 긴 빌드 같은 작업을 백그라운드에서 실행하고 완료되면 알려 주며 대화를 막지 않습니다.</string>
+  <string name="setting_tools_shell_background_notify_desc">백그라운드 명령이 종료되거나 중지되면 메시지를 자동으로 삽입하여 AI가 계속 진행하도록 알립니다.</string>
+  <string name="setting_page_tool_prompts_desc">내장 도구의 설명 편집</string>
+  <string name="setting_tools_dynamic_always_loaded_desc">항상 프롬프트에 전송되는 도구 이름</string>
+  <string name="setting_tools_local_tools_desc">AI가 호출할 수 있는 기기 기능</string>
+  <string name="setting_tools_local_tools_count">%1$d개 사용 중</string>
+  <string name="setting_tools_always_loaded_dialog_desc">항상 프롬프트에 전송되는 도구 이름. 한 줄에 하나씩, 와일드카드 * 와 ? 지원.</string>
 </resources>
