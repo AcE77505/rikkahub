@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.ui.pages.quickstart
 
 import androidx.compose.foundation.layout.Arrangement
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +19,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ai.provider.ModelType
@@ -36,12 +43,16 @@ import me.rerere.rikkahub.ui.components.ai.ModelListSheet
 import me.rerere.rikkahub.ui.components.ai.rememberModelListState
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.hooks.readBooleanPreference
 import me.rerere.tts.provider.TTSProviderSetting
 import androidx.compose.ui.res.stringResource
 import kotlin.uuid.Uuid
 
-// 必要步骤只有提供商和默认模型，搜索和语音都有不用配置就能用的默认服务
-private const val REQUIRED_STEPS = 2
+// 必要步骤：提供商、默认模型、工具（进入过工具界面确认即算完成）
+private const val REQUIRED_STEPS = 3
+
+// 「工具」步骤是否已确认：进入工具界面时写入
+private const val KEY_QUICK_START_TOOLS_CONFIRMED = "quick_start_tools_confirmed"
 
 @Composable
 internal fun QuickStartGeneralTab(vm: QuickStartVM) {
@@ -51,7 +62,22 @@ internal fun QuickStartGeneralTab(vm: QuickStartVM) {
     val readyProviders = settings.providers.filter { it.enabled && it.models.isNotEmpty() }
     val providerReady = readyProviders.isNotEmpty()
     val modelReady = settings.findModelById(settings.chatModelId) != null
-    val doneSteps = listOf(providerReady, modelReady).count { it }
+    // 「工具」步骤：只要进去工具界面确认过就算完成（不要求真的开启某个工具）
+    val context = LocalContext.current
+    var toolsConfirmed by remember { mutableStateOf(context.readBooleanPreference(KEY_QUICK_START_TOOLS_CONFIRMED, false)) }
+    // 从工具界面返回后刷新完成状态
+    DisposableEffect(context) {
+        val prefs = context.getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_QUICK_START_TOOLS_CONFIRMED) {
+                toolsConfirmed = context.readBooleanPreference(KEY_QUICK_START_TOOLS_CONFIRMED, false)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val toolsCount = settings.localTools.size
+    val doneSteps = listOf(providerReady, modelReady, toolsConfirmed).count { it }
 
     val chatModelState = rememberModelListState(
         modelId = settings.chatModelId,
@@ -156,11 +182,32 @@ internal fun QuickStartGeneralTab(vm: QuickStartVM) {
                     )
                 }
             }
+
+            stepItem(
+                index = 3,
+                title = R.string.quick_start_page_tools_title,
+                description = R.string.quick_start_page_tools_desc,
+                state = if (toolsConfirmed) StepState.DONE else StepState.TODO,
+                doneLabelRes = R.string.quick_start_page_step_confirmed,
+            ) {
+                if (toolsConfirmed) {
+                    Text(
+                        text = stringResource(R.string.quick_start_page_tools_summary, toolsCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                StepActionButton(
+                    text = stringResource(R.string.quick_start_page_tools_enable),
+                    primary = !toolsConfirmed,
+                    onClick = { navController.navigate(Screen.QuickStartTools) },
+                )
+            }
         }
 
         CardGroup(title = { Text(stringResource(R.string.quick_start_page_optional_features)) }) {
             stepItem(
-                index = 3,
+                index = 4,
                 title = R.string.quick_start_page_search_title,
                 description = R.string.quick_start_page_search_desc,
                 state = StepState.OPTIONAL,
@@ -172,7 +219,7 @@ internal fun QuickStartGeneralTab(vm: QuickStartVM) {
             }
 
             stepItem(
-                index = 4,
+                index = 5,
                 title = R.string.quick_start_page_tts_title,
                 description = R.string.quick_start_page_tts_desc,
                 state = StepState.OPTIONAL,

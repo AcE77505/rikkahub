@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
 import androidx.compose.foundation.combinedClickable
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,7 @@ import me.rerere.rikkahub.ui.components.ui.ToolNameDisplay
 import me.rerere.rikkahub.ui.components.ui.ToolNameLabel
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.hooks.writeBooleanPreference
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.installedMtManagers
 import me.rerere.rikkahub.utils.plus
@@ -102,7 +105,7 @@ private val TOOL_PAGE_TARGETS = setOf(
  * 目标是工作区列表里被「声明」的那一个。
  */
 @Composable
-fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
+fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = false) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val workspaceRepository: WorkspaceRepository = koinInject()
     val declaredWorkspaces by workspaceRepository.declaredFlow()
@@ -113,6 +116,14 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
     var overtimeDialogVisible by rememberSaveable { mutableStateOf(false) }
     var backgroundLimitDialogVisible by rememberSaveable { mutableStateOf(false) }
     var alwaysLoadedDialogVisible by rememberSaveable { mutableStateOf(false) }
+
+    // 从快速入门进入工具界面即视为「已确认」，返回快速入门时该步骤标记完成
+    val context = LocalContext.current
+    LaunchedEffect(quickStartMode) {
+        if (quickStartMode) {
+            context.writeBooleanPreference("quick_start_tools_confirmed", true)
+        }
+    }
 
     fun toggleTool(option: LocalToolOption, enabled: Boolean) {
         val tools = if (enabled) settings.localTools + option else settings.localTools - option
@@ -133,7 +144,9 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
     Scaffold(
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_page_tools)) },
+                title = {
+                    Text(stringResource(if (quickStartMode) R.string.quick_start_page_tools_title else R.string.setting_page_tools))
+                },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
                 colors = CustomColors.topBarColors,
@@ -200,6 +213,17 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                 }
             } else {
 
+            // 快速入门：说明哪些是推荐工具、只展示部分
+            if (quickStartMode) {
+                item("quickstartHint") {
+                    Text(
+                        text = stringResource(R.string.setting_tools_quickstart_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // ① 动态工具：只影响发出去的提示词体积，放在最上面
             item("dynamic") {
                 CardGroup(title = { Text(stringResource(R.string.setting_tools_dynamic_title)) }) {
@@ -211,7 +235,8 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         supportingContent = { Text(stringResource(R.string.setting_tools_dynamic_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_tools_dynamic_title)) },
                     )
-                    if (settings.dynamicToolsEnabled) {
+                    // 快速入门不展示「始终加载」这类高级项
+                    if (!quickStartMode && settings.dynamicToolsEnabled) {
                         item(
                             onClick = { alwaysLoadedDialogVisible = true },
                             leadingContent = { CardGroupIcon(HugeIcons.Pin) },
@@ -244,6 +269,7 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         title = R.string.assistant_page_local_tools_time_info_title,
                         description = R.string.assistant_page_local_tools_time_info_desc,
                         toolNames = listOf("get_time_info"),
+                        recommended = quickStartMode,
                     )
                     toolSwitch(
                         checked = LocalToolOption.AskUser in settings.localTools,
@@ -252,14 +278,17 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         title = R.string.assistant_page_local_tools_ask_user_title,
                         description = R.string.assistant_page_local_tools_ask_user_desc,
                         toolNames = listOf("ask_user"),
+                        recommended = quickStartMode,
                     )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingLocalTools) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Tools) },
-                        supportingContent = { Text(stringResource(R.string.setting_tools_local_tools_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_tools_all_local_tools)) },
-                        trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
-                    )
+                    if (!quickStartMode) {
+                        item(
+                            onClick = { navController.navigate(Screen.SettingLocalTools) },
+                            leadingContent = { CardGroupIcon(HugeIcons.Tools) },
+                            supportingContent = { Text(stringResource(R.string.setting_tools_local_tools_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_tools_all_local_tools)) },
+                            trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
+                        )
+                    }
                 }
             }
 
@@ -276,6 +305,7 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         title = R.string.workspace_tool_read_file,
                         description = R.string.workspace_tool_read_file_desc,
                         toolNames = listOf("read_file"),
+                        recommended = quickStartMode,
                     )
                     toolSwitch(
                         checked = readEnabled && LocalToolOption.WorkspaceWriteFile in settings.localTools,
@@ -286,6 +316,7 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         description = R.string.workspace_tool_write_file_desc,
                         toolNames = listOf("write_file"),
                         disabledHint = R.string.setting_tools_depends_on_read_file,
+                        recommended = quickStartMode,
                     )
                     toolSwitch(
                         checked = readEnabled && LocalToolOption.WorkspaceEditFile in settings.localTools,
@@ -296,6 +327,7 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         description = R.string.workspace_tool_edit_file_desc,
                         toolNames = listOf("edit_file"),
                         disabledHint = R.string.setting_tools_depends_on_read_file,
+                        recommended = quickStartMode,
                     )
                     toolSwitch(
                         checked = shellEnabled,
@@ -304,6 +336,7 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         title = R.string.workspace_tool_shell,
                         description = R.string.workspace_tool_shell_desc,
                         toolNames = listOf("shell", "shell_output", "shell_kill"),
+                        recommended = quickStartMode,
                     )
                     // 以下都是命令执行的从属配置：父开关关掉时置灰保留，避免卡片突然消失
                     val dimmed = Modifier.alpha(0.38f)
@@ -336,22 +369,25 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         },
                         enabled = shellEnabled,
                         supportingContent = { Text(stringResource(R.string.setting_tools_shell_background_enabled_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_tools_shell_background_enabled)) },
+                        headlineContent = { ToolTitle(R.string.setting_tools_shell_background_enabled, recommended = quickStartMode) },
                     )
                     val backgroundEnabled = shellEnabled && settings.shellBackgroundEnabled
-                    item(
-                        onClick = if (backgroundEnabled) {
-                            { backgroundLimitDialogVisible = true }
-                        } else null,
-                        modifier = if (backgroundEnabled) Modifier else dimmed,
-                        supportingContent = { Text(stringResource(R.string.setting_tools_shell_background_limit_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_tools_shell_background_limit)) },
-                        trailingContent = {
-                            if (backgroundEnabled) {
-                                Text(settings.shellBackgroundMaxRunning.toString())
-                            }
-                        },
-                    )
+                    // 快速入门不展示「每对话并发上限」这类高级项
+                    if (!quickStartMode) {
+                        item(
+                            onClick = if (backgroundEnabled) {
+                                { backgroundLimitDialogVisible = true }
+                            } else null,
+                            modifier = if (backgroundEnabled) Modifier else dimmed,
+                            supportingContent = { Text(stringResource(R.string.setting_tools_shell_background_limit_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_tools_shell_background_limit)) },
+                            trailingContent = {
+                                if (backgroundEnabled) {
+                                    Text(settings.shellBackgroundMaxRunning.toString())
+                                }
+                            },
+                        )
+                    }
                     switchItem(
                         checked = settings.shellBackgroundNotify,
                         onCheckedChange = { checked ->
@@ -359,16 +395,18 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         },
                         enabled = backgroundEnabled,
                         supportingContent = { Text(stringResource(R.string.setting_tools_shell_background_notify_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_tools_shell_background_notify)) },
+                        headlineContent = { ToolTitle(R.string.setting_tools_shell_background_notify, recommended = quickStartMode) },
                     )
-                    // 审批紧跟在文件/命令工具之后：它就是这些工具的安全兜底
-                    item(
-                        onClick = { approvalDialogVisible = true },
-                        leadingContent = { CardGroupIcon(HugeIcons.Tick01) },
-                        supportingContent = { Text(stringResource(R.string.setting_tools_tool_approval_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_tools_tool_approval)) },
-                        trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
-                    )
+                    // 审批紧跟在文件/命令工具之后：它就是这些工具的安全兜底（快速入门隐藏）
+                    if (!quickStartMode) {
+                        item(
+                            onClick = { approvalDialogVisible = true },
+                            leadingContent = { CardGroupIcon(HugeIcons.Tick01) },
+                            supportingContent = { Text(stringResource(R.string.setting_tools_tool_approval_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_tools_tool_approval)) },
+                            trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
+                        )
+                    }
                 }
             }
 
@@ -382,12 +420,15 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_tools_workspace)) },
                         trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
                     )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingTerminalDirectory()) },
-                        leadingContent = { CardGroupIcon(HugeIcons.FolderOpen) },
-                        headlineContent = { Text(stringResource(R.string.setting_tools_terminal_dir)) },
-                        trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
-                    )
+                    // 快速入门不展示「终端目录」这类高级项
+                    if (!quickStartMode) {
+                        item(
+                            onClick = { navController.navigate(Screen.SettingTerminalDirectory()) },
+                            leadingContent = { CardGroupIcon(HugeIcons.FolderOpen) },
+                            headlineContent = { Text(stringResource(R.string.setting_tools_terminal_dir)) },
+                            trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
+                        )
+                    }
                 }
             }
 
@@ -496,32 +537,34 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            // ⑥ 显示：不影响能力，只影响设置页本身怎么展示
-            item("display") {
-                CardGroup(title = { Text(stringResource(R.string.setting_tools_group_display)) }) {
-                    formItem(
-                        headlineContent = {
-                            Text(stringResource(R.string.setting_tools_tool_identifier_display_title))
-                        },
-                        supportingContent = {
-                            Text(stringResource(R.string.setting_tools_tool_identifier_display_desc))
-                        },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = ToolNameDisplay.entries,
-                            selected = settings.toolNameDisplay,
-                            onSelect = { mode ->
-                                vm.updateSettings { it.copy(toolNameDisplay = mode) }
+            // ⑥ 显示：不影响能力，只影响设置页本身怎么展示（快速入门隐藏「工具标识符显示」）
+            if (!quickStartMode) {
+                item("display") {
+                    CardGroup(title = { Text(stringResource(R.string.setting_tools_group_display)) }) {
+                        formItem(
+                            headlineContent = {
+                                Text(stringResource(R.string.setting_tools_tool_identifier_display_title))
                             },
-                        ) { mode, selected ->
-                            ConnectedChoiceLabel(
-                                text = when (mode) {
-                                    ToolNameDisplay.OFF -> stringResource(R.string.setting_tools_tool_identifier_display_off)
-                                    ToolNameDisplay.LONG_PRESS -> stringResource(R.string.setting_tools_tool_identifier_display_long_press)
-                                    ToolNameDisplay.ALWAYS -> stringResource(R.string.setting_tools_tool_identifier_display_always)
+                            supportingContent = {
+                                Text(stringResource(R.string.setting_tools_tool_identifier_display_desc))
+                            },
+                        ) {
+                            ConnectedChoiceButtons(
+                                options = ToolNameDisplay.entries,
+                                selected = settings.toolNameDisplay,
+                                onSelect = { mode ->
+                                    vm.updateSettings { it.copy(toolNameDisplay = mode) }
                                 },
-                                selected = selected,
-                            )
+                            ) { mode, selected ->
+                                ConnectedChoiceLabel(
+                                    text = when (mode) {
+                                        ToolNameDisplay.OFF -> stringResource(R.string.setting_tools_tool_identifier_display_off)
+                                        ToolNameDisplay.LONG_PRESS -> stringResource(R.string.setting_tools_tool_identifier_display_long_press)
+                                        ToolNameDisplay.ALWAYS -> stringResource(R.string.setting_tools_tool_identifier_display_always)
+                                    },
+                                    selected = selected,
+                                )
+                            }
                         }
                     }
                 }
@@ -598,6 +641,8 @@ private fun CardGroupScope.toolSwitch(
     enabled: Boolean = true,
     // 不可用的原因：置灰时替代默认描述，让用户知道为什么点不了
     disabledHint: Int? = null,
+    // 快速入门里标记为推荐工具（标题右侧竖拇指）
+    recommended: Boolean = false,
 ) {
     switchItem(
         checked = checked,
@@ -623,8 +668,26 @@ private fun CardGroupScope.toolSwitch(
         supportingContent = {
             Text(stringResource(if (!enabled && disabledHint != null) disabledHint else description))
         },
-        headlineContent = { Text(stringResource(title)) },
+        headlineContent = { ToolTitle(title, recommended = recommended) },
     )
+}
+
+/** 工具标题：快速入门里推荐工具在标题右侧居右显示竖拇指表情 */
+@Composable
+private fun ToolTitle(@StringRes title: Int, recommended: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(title),
+            modifier = Modifier.weight(1f),
+        )
+        if (recommended) {
+            Text("👍", style = MaterialTheme.typography.titleMedium)
+        }
+    }
 }
 
 /** 工具审批：全局一份，覆盖项写在 `Settings.toolApprovals` */

@@ -2305,6 +2305,7 @@
   <string name="quick_start_page_step_done">Done</string>
   <string name="quick_start_page_step_todo">To do</string>
   <string name="quick_start_page_step_optional">Optional</string>
+  <string name="quick_start_page_step_confirmed">Confirmed</string>
   <string name="quick_start_page_ready_title">All set</string>
   <string name="quick_start_page_ready_desc">You can start chatting now. The optional features below can be set up any time.</string>
   <string name="quick_start_page_setup_title">Set up in a few minutes</string>
@@ -2349,4 +2350,9 @@
   <string name="quick_start_card_desc">RikkaHub needs a model provider to chat. Follow the quick start to set up a provider and default model, or migrate your chat history from DeepSeek.</string>
   <string name="setting_page_quick_start">Quick Start</string>
   <string name="setting_page_quick_start_desc">Set up providers and models step by step, or migrate from DeepSeek</string>
+  <string name="quick_start_page_tools_title">Tools</string>
+  <string name="quick_start_page_tools_desc">Pick the tools you need to get better results from the AI.</string>
+  <string name="quick_start_page_tools_summary">%1$d tools enabled</string>
+  <string name="quick_start_page_tools_enable">Choose tools</string>
+  <string name="setting_tools_quickstart_hint">Tools with a thumbs-up next to their title are recommended. Only some tools are shown here; you can open all of them in Settings - Tools after finishing setup.</string>
 </resources>

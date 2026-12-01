@@ -609,6 +609,10 @@ class RouteActivity : ComponentActivity() {
                                 QuickStartPage()
                             }
 
+                            entry<Screen.QuickStartTools> {
+                                SettingToolsPage(quickStartMode = true)
+                            }
+
                             entry<Screen.SettingFiles> {
                                 SettingFilesPage()
                             }
@@ -906,6 +910,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object QuickStart : Screen
+
+    @Serializable
+    data object QuickStartTools : Screen
 
     @Serializable
     data object SettingFiles : Screen

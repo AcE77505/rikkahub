@@ -128,10 +128,10 @@ private fun StepBadge(index: Int, state: StepState) {
 }
 
 @Composable
-private fun StepStatusLabel(state: StepState) {
+private fun StepStatusLabel(state: StepState, @StringRes doneLabelRes: Int? = null) {
     val (text, container, content) = when (state) {
         StepState.DONE -> Triple(
-            stringResource(R.string.quick_start_page_step_done),
+            stringResource(doneLabelRes ?: R.string.quick_start_page_step_done),
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
         )
@@ -171,6 +171,8 @@ internal fun CardGroupScope.stepItem(
     @StringRes description: Int,
     state: StepState,
     descriptionArgs: List<Any> = emptyList(),
+    // 自定义「完成」状态文案，默认「已完成」；工具步骤用「已确认」
+    @StringRes doneLabelRes: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) = formItem(
     headlineContent = {
@@ -178,6 +180,6 @@ internal fun CardGroupScope.stepItem(
     },
     supportingContent = { Text(stringResource(description, *descriptionArgs.toTypedArray())) },
     leadingContent = { StepBadge(index = index, state = state) },
-    trailingContent = { StepStatusLabel(state) },
+    trailingContent = { StepStatusLabel(state, doneLabelRes) },
     content = content,
 )
