@@ -21,6 +21,7 @@ import me.rerere.workspace.SshEnvironment
 import me.rerere.workspace.TermexStatus
 import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceFileEntry
+import me.rerere.workspace.RootfsInstallProgress
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -269,6 +270,40 @@ class WorkspaceDetailVM(
             val status = withContext(Dispatchers.IO) { repository.termexStatus() }
             _state.update { it.copy(termex = status) }
         }
+
+        fun setWorkspaceType(type: String) {
+            viewModelScope.launch {
+                try {
+                    repository.setWorkspaceType(id, type)
+                    loadWorkspace()
+                    refresh()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    _settingsError.value = error.message.orEmpty()
+                }
+            }
+        }
+
+        fun installRootfs(url: String) {
+            if (state.value.rootfsInstalling) return
+            viewModelScope.launch {
+                _state.update { it.copy(rootfsInstalling = true, rootfsProgress = null) }
+                try {
+                    repository.installRootfs(id, url) { progress ->
+                        _state.update { it.copy(rootfsProgress = progress) }
+                    }
+                    loadWorkspace()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    _settingsError.value = error.message.orEmpty()
+                    loadWorkspace()
+                } finally {
+                    _state.update { it.copy(rootfsInstalling = false) }
+                }
+            }
+        }
     }
 
     fun executeTerminalCommand(command: String) {
@@ -401,6 +436,8 @@ data class WorkspaceDetailState(
     val sshAvailable: Boolean = false,
     val sshTesting: Boolean = false,
     val sshTestResult: String? = null,
+    val rootfsInstalling: Boolean = false,
+    val rootfsProgress: RootfsInstallProgress? = null,
 )
 
 data class WorkspaceTerminalState(

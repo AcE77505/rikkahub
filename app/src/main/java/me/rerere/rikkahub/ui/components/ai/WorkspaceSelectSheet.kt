@@ -71,12 +71,21 @@ internal fun WorkspaceSelectSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val local = workspaces.filterNot { it.isSsh }
-                val remote = workspaces.filter { it.isSsh }
-                if (local.isNotEmpty()) {
+                val host = workspaces.filter { it.isHost }
+                val linux = workspaces.filter { it.isLinux }
+                val remote = workspaces.filter { it.isRemote }
+                if (host.isNotEmpty()) {
                     WorkspaceGroup(
-                        title = stringResource(R.string.workspace_detail_connection_local),
-                        workspaces = local,
+                        title = "本地沙箱",
+                        workspaces = host,
+                        declaredIds = declaredIds,
+                        onSelect = onSelect,
+                    )
+                }
+                if (linux.isNotEmpty()) {
+                    WorkspaceGroup(
+                        title = "Linux (PRoot)",
+                        workspaces = linux,
                         declaredIds = declaredIds,
                         onSelect = onSelect,
                     )
@@ -140,8 +149,10 @@ private fun WorkspaceGroup(
     workspaces.forEach { workspace ->
         WorkspaceSelectRow(
             title = workspace.name,
-            status = if (workspace.isSsh) {
+            status = if (workspace.isRemote) {
                 workspace.sshTarget()?.endpoint ?: workspace.sshHost
+            } else if (workspace.isLinux) {
+                workspace.workspaceShellStatus.name
             } else {
                 workspace.directory?.takeIf { it.isNotBlank() }
             },

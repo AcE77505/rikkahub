@@ -31,6 +31,7 @@ private const val MAX_WRITE_FILE_BYTES = 2 * 1024 * 1024
 
 /** 远程工作区工具的前缀；本地工具不带前缀 */
 const val SSH_TOOL_PREFIX = "ssh_"
+const val LINUX_TOOL_PREFIX = "linux_"
 
 val WorkspaceToolDefaultApprovals: Map<String, Boolean> = mapOf(
     "read_file" to false,
@@ -54,7 +55,7 @@ val LEGACY_WORKSPACE_TOOL_ALIASES: Map<String, String> = mapOf(
 
 /** 去掉远程前缀后的基础工具名，用于复用开关与审批设置 */
 fun baseWorkspaceToolName(name: String): String =
-    if (name.startsWith(SSH_TOOL_PREFIX)) name.removePrefix(SSH_TOOL_PREFIX) else name
+    name.removePrefix(SSH_TOOL_PREFIX).removePrefix(LINUX_TOOL_PREFIX)
 
 fun resolveWorkspaceToolApproval(name: String, overrides: Map<String, Boolean>): Boolean {
     val base = baseWorkspaceToolName(name)
@@ -90,6 +91,7 @@ data class WorkspaceToolContext(
     val sshTarget: SshTarget? = null,
     /** 工具名前缀；远程组用 [SSH_TOOL_PREFIX]，本地组为空 */
     val toolPrefix: String = "",
+    val linuxRootfs: Boolean = false,
     /** 后台命令管理器；为空表示当前工具组不支持后台运行（如 SSH） */
     val backgroundShellManager: BackgroundShellManager? = null,
     /** 后台命令所属会话 */
@@ -106,7 +108,7 @@ data class WorkspaceToolContext(
         get() = if (isRemote) {
             sshTarget?.let { "${it.endpoint}:${it.remoteRoot}" }.orEmpty()
         } else {
-            workingDir.absolutePath
+            if (linuxRootfs) "/workspace" else workingDir.absolutePath
         }
 
     fun needsApproval(name: String): Boolean = resolveWorkspaceToolApproval(name, approvals)
@@ -166,7 +168,7 @@ private fun createReadFileTool(
         if (context.isRemote) {
             readRemoteFile(context, raw)
         } else {
-            val file = resolveToolFile(raw, context.workingDir)
+            val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             if (file.path.isImagePath()) {
                 readImageFile(file, raw)
             } else {
@@ -219,7 +221,7 @@ private fun createWriteFileTool(
         val entry = if (context.isRemote) {
             writeRemoteText(context, raw, text, overwrite)
         } else {
-            val file = resolveToolFile(raw, context.workingDir)
+            val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             writeToolText(file, text, overwrite, context.workingDir, raw)
         }
         listOf(UIMessagePart.Text(entry.toString()))
@@ -269,7 +271,7 @@ private fun createEditFileTool(
         val original = if (context.isRemote) {
             readRemoteText(context, raw)
         } else {
-            readToolText(resolveToolFile(raw, context.workingDir), raw)
+            readToolText(resolveWorkspaceToolFile(context, workspaceRepository, raw), raw)
         }
         // 逐级尝试 exact -> line_trimmed -> block_anchor 替换器, 见 TextReplacers.kt
         val result = try {
@@ -280,7 +282,7 @@ private fun createEditFileTool(
         val entry = if (context.isRemote) {
             writeRemoteText(context, raw, result.updated, overwrite = true)
         } else {
-            val file = resolveToolFile(raw, context.workingDir)
+            val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             writeToolText(file, result.updated, overwrite = true, context.workingDir, raw)
         }
         val diff = generateUnifiedDiff(original, result.updated, entry.path)
@@ -551,6 +553,14 @@ private fun resolveToolFile(raw: String, workingDir: File): File {
     require(!trimmed.contains('\u0000')) { "path contains invalid character" }
     return if (trimmed.startsWith("/")) File(trimmed) else File(workingDir, trimmed)
 }
+
+private suspend fun resolveWorkspaceToolFile(
+    context: WorkspaceToolContext,
+    workspaceRepository: WorkspaceRepository,
+    raw: String,
+): File = context.workspaceId?.let {
+    workspaceRepository.resolveToolFile(it, raw)
+} ?: resolveToolFile(raw, context.workingDir)
 
 /** 远程读文本：先 stat 判断存在/类型/大小，再取内容，避免把目录或超大文件整个拉过来 */
 private suspend fun readRemoteText(context: WorkspaceToolContext, raw: String): String =

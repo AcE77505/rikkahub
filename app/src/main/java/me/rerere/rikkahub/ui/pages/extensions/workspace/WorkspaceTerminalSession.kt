@@ -37,6 +37,20 @@ internal fun createWorkspaceTerminalSession(
     workspace?.sshTarget()?.let { target ->
         return createSshTerminalSession(appContext, workspace, target, client)
     }
+    if (workspace?.isLinux == true) {
+        val launch = runBlocking { repository.terminalLaunch(workspace.id) }
+            ?: error("PRoot terminal is unavailable")
+        return TerminalSession(
+            launch.executable,
+            launch.cwd,
+            launch.args.toTypedArray(),
+            launch.env.toTypedArray(),
+            2_000,
+            client,
+        ).apply {
+            mSessionName = workspace.name
+        }
+    }
     // 工作区目录可能是用户指定的绝对路径，取不到时回落到默认 files 目录；
     // HOME / TMPDIR 也跟随这个目录，避免终端和工作区工具写回默认沙箱
     val customDir = workspace?.let { it.directory?.takeIf { dir -> dir.startsWith("/") } }

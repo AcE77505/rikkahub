@@ -61,6 +61,58 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun ubuntuRootfsUrlMatchesDeviceAbi() {
+        assertTrue(UbuntuRootfs.defaultUrl("arm64-v8a").endsWith("ubuntu-base-24.04.3-base-arm64.tar.gz"))
+        assertTrue(UbuntuRootfs.defaultUrl("x86_64").endsWith("ubuntu-base-24.04.3-base-amd64.tar.gz"))
+        assertTrue(
+            UbuntuRootfs.defaultUrl(arrayOf("unsupported", "x86_64"))
+                .endsWith("ubuntu-base-24.04.3-base-amd64.tar.gz"),
+        )
+    }
+
+    @Test
+    fun workspaceLayoutKeepsWritesInsideConfiguredRoots() {
+        val layout = WorkspaceLayout(
+            workspaceDir = "/workspace",
+            writableRoots = listOf("/workspace", "/tmp", "/upload"),
+            approvalRoots = listOf("/upload"),
+        )
+
+        assertTrue(layout.isWritable("/workspace/file.txt"))
+        assertTrue(layout.isWritable("/tmp/output.txt"))
+        assertFalse(layout.isWritable("/upload/input.txt"))
+        assertFalse(layout.isWritable("/etc/passwd"))
+        assertFalse(layout.isWritable("/workspace/../etc/passwd"))
+    }
+
+    @Test
+    fun rootfsPathsResolveThroughTheSharedBindMountTable() {
+        val baseDir = Files.createTempDirectory("workspace-rootfs-test").toFile()
+        val uploadDir = Files.createTempDirectory("workspace-upload-test").toFile()
+        val manager = WorkspaceManager(
+            baseDir = baseDir,
+            bindMounts = {
+                listOf(WorkspaceBindMount(uploadDir, "/upload", writable = true))
+            },
+        )
+        val root = "test-workspace"
+        manager.ensureWorkspace(root)
+        val workspaceFile = File(manager.filesDir(root), "notes.txt").apply { writeText("workspace") }
+        val uploadFile = File(uploadDir, "image.png").apply { writeText("upload") }
+
+        assertEquals(workspaceFile.canonicalFile, manager.rootfsFile(root, "/workspace/notes.txt").canonicalFile)
+        assertEquals(uploadFile.canonicalFile, manager.rootfsFile(root, "/upload/image.png").canonicalFile)
+        assertTrue(manager.layout().isWritable("/upload/image.png"))
+        assertEquals(
+            "/upload/image.png",
+            LocalWorkspaceBackend(manager, root)
+                .listFiles(WorkspaceStorageArea.LINUX, "/upload")
+                .single()
+                .path,
+        )
+    }
+
+    @Test
     fun customDirectoryOverridesDefaultFilesDir() {
         assumePosix()
         val baseDir = Files.createTempDirectory("workspace-manager-test").toFile()
