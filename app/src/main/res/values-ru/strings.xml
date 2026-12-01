@@ -1954,4 +1954,15 @@
   <string name="setting_tools_local_tools_desc">Возможности устройства, которые может вызывать AI</string>
   <string name="setting_tools_local_tools_count">Включено: %1$d</string>
   <string name="setting_tools_always_loaded_dialog_desc">Имена инструментов, всегда отправляемые в промпте, по одному в строке. Поддерживаются подстановочные знаки * и ?</string>
+
+  <string name="workspace_type_local_sandbox">Локально</string>
+  <string name="workspace_type_linux">Linux (PRoot)</string>
+  <string name="workspace_type_ssh">SSH</string>
+  <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
+  <string name="workspace_detail_rootfs_downloading">Загрузка или распаковка Linux rootfs</string>
+  <string name="workspace_detail_rootfs_ready">Rootfs установлен</string>
+  <string name="workspace_detail_rootfs_first_use">rootfs загружается при первом использовании</string>
+  <string name="workspace_detail_rootfs_reinstall">Переустановить rootfs</string>
+  <string name="workspace_detail_install_linux_rootfs">Установить Linux rootfs</string>
+  <string name="workspace_detail_rootfs_download_url">URL загрузки</string>
 </resources>

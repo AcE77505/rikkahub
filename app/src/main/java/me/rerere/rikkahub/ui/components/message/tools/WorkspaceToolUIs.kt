@@ -45,6 +45,8 @@ import me.rerere.hugeicons.stroke.FileAdd
 import me.rerere.hugeicons.stroke.FileEdit
 import me.rerere.hugeicons.stroke.FileView
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.tools.LINUX_TOOL_PREFIX
+import me.rerere.rikkahub.data.ai.tools.SSH_TOOL_PREFIX
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.ui.components.richtext.HighlightCodeBlock
 import me.rerere.rikkahub.ui.modifier.shimmer
@@ -55,6 +57,17 @@ import me.rerere.ui.richtext.DiffRemovedColor
 import me.rerere.ui.richtext.DiffView
 import me.rerere.ui.richtext.parseDiffStats
 import org.koin.compose.koinInject
+
+/**
+ * 工具名对应的工作区来源标签：host（无前缀）返回空，Linux(PRoot) / SSH 返回各自名称。
+ * 同一套渲染器被 `shell` / `linux_shell` / `ssh_shell` 等复用，标题要靠它区分命令跑在哪个工作区。
+ */
+@Composable
+private fun workspaceSourceTag(toolName: String): String = when {
+    toolName.startsWith(LINUX_TOOL_PREFIX) -> stringResource(R.string.workspace_type_linux)
+    toolName.startsWith(SSH_TOOL_PREFIX) -> stringResource(R.string.workspace_type_ssh)
+    else -> ""
+}
 
 /**
  * 工作空间编辑文件: 摘要显示增删统计与精简 diff, 详情为完整 diff view
@@ -69,7 +82,9 @@ object EditFileToolUI : ToolUIRenderer {
     @Composable
     override fun title(context: ToolUIContext): String {
         val path = context.arguments.getStringContent("path")
-        return if (path != null) stringResource(R.string.tool_ui_edit_file, path) else stringResource(R.string.tool_ui_edit_file_default)
+        val tag = workspaceSourceTag(context.tool.toolName)
+        val base = if (path != null) stringResource(R.string.tool_ui_edit_file, path) else stringResource(R.string.tool_ui_edit_file_default)
+        return if (tag.isEmpty()) base else "$tag · $base"
     }
 
     /**
@@ -172,7 +187,9 @@ object ReadFileToolUI : ToolUIRenderer {
     @Composable
     override fun title(context: ToolUIContext): String {
         val path = context.arguments.getStringContent("path")
-        return if (path != null) stringResource(R.string.tool_ui_read_file, path) else stringResource(R.string.tool_ui_read_file_default)
+        val tag = workspaceSourceTag(context.tool.toolName)
+        val base = if (path != null) stringResource(R.string.tool_ui_read_file, path) else stringResource(R.string.tool_ui_read_file_default)
+        return if (tag.isEmpty()) base else "$tag · $base"
     }
 
     /** 已执行时从输出 JSON 读取文件内容 */
@@ -213,7 +230,9 @@ object WriteFileToolUI : ToolUIRenderer {
     @Composable
     override fun title(context: ToolUIContext): String {
         val path = context.arguments.getStringContent("path")
-        return if (path != null) stringResource(R.string.tool_ui_write_file, path) else stringResource(R.string.tool_ui_write_file_default)
+        val tag = workspaceSourceTag(context.tool.toolName)
+        val base = if (path != null) stringResource(R.string.tool_ui_write_file, path) else stringResource(R.string.tool_ui_write_file_default)
+        return if (tag.isEmpty()) base else "$tag · $base"
     }
 
     private fun textOf(context: ToolUIContext): String? =
@@ -309,10 +328,12 @@ object ShellToolUI : ToolUIRenderer {
         val command = context.arguments.getStringContent("command") ?: return stringResource(R.string.tool_ui_shell_default)
         val preview = command.replace("\n", " ").trim()
         val truncated = if (preview.length > TITLE_MAX_CHARS) preview.take(TITLE_MAX_CHARS) + "…" else preview
-        return stringResource(
+        val tag = workspaceSourceTag(context.tool.toolName)
+        val base = stringResource(
             if (isBackgroundShell(context)) R.string.tool_ui_shell_background else R.string.tool_ui_shell,
             truncated,
         )
+        return if (tag.isEmpty()) base else "$tag · $base"
     }
 
     override fun hasSummary(context: ToolUIContext): Boolean = context.content != null
@@ -486,10 +507,11 @@ object ShellOutputToolUI : ToolUIRenderer {
 
     @Composable
     override fun title(context: ToolUIContext): String {
+        val tag = workspaceSourceTag(context.tool.toolName)
         val taskId = context.arguments.getStringContent("task_id")
             ?: context.content?.getStringContent("taskId")
-            ?: return stringResource(R.string.tool_ui_shell_output_default)
-        return stringResource(R.string.tool_ui_shell_output, taskId)
+        val base = if (taskId != null) stringResource(R.string.tool_ui_shell_output, taskId) else stringResource(R.string.tool_ui_shell_output_default)
+        return if (tag.isEmpty()) base else "$tag · $base"
     }
 
     override fun hasSummary(context: ToolUIContext): Boolean = context.content != null
@@ -566,10 +588,11 @@ object ShellKillToolUI : ToolUIRenderer {
 
     @Composable
     override fun title(context: ToolUIContext): String {
+        val tag = workspaceSourceTag(context.tool.toolName)
         val taskId = context.arguments.getStringContent("task_id")
             ?: context.content?.getStringContent("taskId")
-            ?: return stringResource(R.string.tool_ui_shell_kill_default)
-        return stringResource(R.string.tool_ui_shell_kill, taskId)
+        val base = if (taskId != null) stringResource(R.string.tool_ui_shell_kill, taskId) else stringResource(R.string.tool_ui_shell_kill_default)
+        return if (tag.isEmpty()) base else "$tag · $base"
     }
 
     override fun hasSummary(context: ToolUIContext): Boolean = context.content != null

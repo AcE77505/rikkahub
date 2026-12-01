@@ -16,6 +16,8 @@ import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.importer.DeepSeekMigrator
 import me.rerere.workspace.BundledExecutables
 import me.rerere.workspace.HostShellRunner
+import me.rerere.workspace.ProotShellRunner
+import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.SshRunner
 import me.rerere.workspace.ToolchainManager
 import me.rerere.workspace.WorkspaceManager
@@ -61,10 +63,39 @@ val repositoryModule = module {
             baseDir = File(context.filesDir, WORKSPACES_DIR),
             // 命令直接跑在 Android 原生环境（/system/bin/sh + toybox），不再经过 proot
             shellRunner = HostShellRunner(),
+            prootShellRunner = ProotShellRunner(File(context.applicationInfo.nativeLibraryDir)),
             // jniLibs 里的内置命令（obscura）通过 shim 目录进入 PATH
             extraPathPrepend = { get<BundledExecutables>().pathEntries() },
+            bindMounts = {
+                listOf(
+                    me.rerere.workspace.WorkspaceBindMount(
+                        File(context.filesDir, FileFolders.UPLOAD),
+                        "/upload",
+                        writable = true,
+                    ),
+                    me.rerere.workspace.WorkspaceBindMount(
+                        File(context.filesDir, FileFolders.TOOL_OUTPUTS),
+                        "/tool_outputs",
+                        writable = true,
+                    ),
+                    me.rerere.workspace.WorkspaceBindMount(
+                        File(context.filesDir, FileFolders.SKILLS),
+                        "/skills",
+                    ),
+                    me.rerere.workspace.WorkspaceBindMount(
+                        File(context.filesDir, "builtin_skills"),
+                        "/builtin_skills",
+                    ),
+                    me.rerere.workspace.WorkspaceBindMount(
+                        File(context.filesDir, "bundled-bin"),
+                        "/rikkahub/bin",
+                    ),
+                )
+            },
         )
     }
+
+    single { RootfsInstaller(get()) }
 
     single {
         val context: Context = get()
@@ -93,6 +124,7 @@ val repositoryModule = module {
             sandboxRoot = File(context.filesDir, SANDBOX_DIR),
             sshRunner = get(),
             bundledExecutables = get(),
+            rootfsInstaller = get(),
         )
     }
 

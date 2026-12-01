@@ -54,7 +54,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -253,6 +252,8 @@ fun WorkspaceDetailPage(id: String) {
                         onDirectoryChange = vm::setDirectory,
                         onToolchainChange = vm::setToolchainEnabled,
                         onSshConfigChange = vm::setSshConfig,
+                        onWorkspaceType = vm::setWorkspaceType,
+                        onInstallRootfs = vm::installRootfs,
                         onTestSsh = vm::testSshConnection,
                         onSetupCommand = vm::sshSetupCommand,
                         onReconnectCommand = vm::sshReconnectCommand,
@@ -385,9 +386,7 @@ fun WorkspaceDetailPage(id: String) {
 }
 
 /**
- * 基本栏：只剩「目录」与「Linux 工具链」两个可配项。
- *
- * 启 shell、rootfs 安装、工具审批都搬走了：命令默认就能用，审批在「设置 → 工具」里。
+ * 基本栏包含工作区类型、目录、rootfs、工具链与 SSH 配置。
  */
 @Composable
 private fun WorkspaceBasicPage(
@@ -395,6 +394,8 @@ private fun WorkspaceBasicPage(
     onDirectoryChange: (String) -> Unit,
     onToolchainChange: (Boolean) -> Unit,
     onSshConfigChange: (String, String?, Int, String?, String?) -> Unit,
+    onWorkspaceType: (String) -> Unit,
+    onInstallRootfs: (String) -> Unit,
     onTestSsh: () -> Unit,
     onSetupCommand: suspend (SshEnvironment) -> Result<String>,
     onReconnectCommand: suspend (SshEnvironment) -> Result<String>,
@@ -420,6 +421,13 @@ private fun WorkspaceBasicPage(
     }
     var sshRootDraft by remember(workspace?.id, workspace?.sshRoot) {
         mutableStateOf(workspace?.sshRoot.orEmpty())
+    }
+    var showRootfsDialog by rememberSaveable(workspace?.id) { mutableStateOf(false) }
+    var rootfsUrl by rememberSaveable(workspace?.id) {
+        mutableStateOf(
+            runCatching { me.rerere.workspace.UbuntuRootfs.defaultUrl(Build.SUPPORTED_ABIS) }
+                .getOrDefault(""),
+        )
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -511,36 +519,56 @@ private fun WorkspaceBasicPage(
                     headlineContent = { Text(stringResource(R.string.workspace_detail_connection_type)) },
                     supportingContent = {
                         Text(
-                            if (workspace?.isSsh == true) {
-                                stringResource(R.string.workspace_detail_connection_ssh)
-                            } else {
-                                stringResource(R.string.workspace_detail_connection_local)
+                            when {
+                                workspace?.isSsh == true -> stringResource(R.string.workspace_detail_connection_ssh)
+                                workspace?.isLinux == true -> stringResource(R.string.workspace_type_linux)
+                                else -> stringResource(R.string.workspace_detail_connection_local)
                             }
                         )
                     },
                     leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01) },
-                    trailingContent = {
-                        Switch(
-                            checked = workspace?.isSsh == true,
-                            enabled = state.sshAvailable || workspace?.isSsh == true,
-                            onCheckedChange = { ssh ->
-                                if (ssh) {
-                                    // 切到 SSH 先给一套能连的默认值，用户再改
-                                    if (sshHostDraft.isBlank()) sshHostDraft = "127.0.0.1"
-                                    saveSsh()
-                                } else {
-                                    onSshConfigChange(
-                                        WorkspaceEntity.TYPE_LOCAL,
-                                        workspace?.sshHost,
-                                        workspace?.sshPort ?: SshTarget.DEFAULT_PORT,
-                                        workspace?.sshUsername,
-                                        workspace?.sshRoot,
-                                    )
-                                }
-                            },
-                        )
-                    },
                 )
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            stringResource(R.string.workspace_type_local_sandbox) to WorkspaceEntity.TYPE_LOCAL,
+                            stringResource(R.string.workspace_type_linux) to WorkspaceEntity.TYPE_LINUX,
+                            stringResource(R.string.workspace_type_ssh) to WorkspaceEntity.TYPE_SSH,
+                        ).forEach { (label, type) ->
+                            val selected = when (type) {
+                                WorkspaceEntity.TYPE_SSH -> workspace?.isSsh == true
+                                WorkspaceEntity.TYPE_LINUX -> workspace?.isLinux == true
+                                else -> workspace?.isHost == true
+                            }
+                            val enabled = type != WorkspaceEntity.TYPE_SSH || state.sshAvailable || selected
+                            if (selected) {
+                                Button(
+                                    onClick = {},
+                                    enabled = enabled,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                ) { Text(label, maxLines = 1) }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (type == WorkspaceEntity.TYPE_SSH) {
+                                            if (sshHostDraft.isBlank()) sshHostDraft = "127.0.0.1"
+                                            saveSsh()
+                                        } else {
+                                            onWorkspaceType(type)
+                                        }
+                                    },
+                                    enabled = enabled,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                ) { Text(label, maxLines = 1) }
+                            }
+                        }
+                    }
+                }
                 if (!state.sshAvailable) {
                     item(
                         headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_unavailable)) },
@@ -652,6 +680,51 @@ private fun WorkspaceBasicPage(
             }
         }
 
+        if (workspace?.isLinux == true) {
+            item {
+                CardGroup(title = { Text(stringResource(R.string.workspace_detail_area_rootfs)) }) {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.workspace_detail_rootfs_headline)) },
+                        supportingContent = {
+                            Text(
+                                when {
+                                    state.rootfsInstalling -> stringResource(R.string.workspace_detail_rootfs_downloading)
+                                    workspace.workspaceShellStatus == me.rerere.workspace.WorkspaceShellStatus.READY ->
+                                        stringResource(R.string.workspace_detail_rootfs_ready)
+                                    else -> stringResource(R.string.workspace_detail_rootfs_first_use)
+                                },
+                            )
+                        },
+                        leadingContent = { CardGroupIcon(HugeIcons.Bash) },
+                    )
+                    if (state.rootfsInstalling) {
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                Text(
+                                    state.rootfsProgress?.currentEntry
+                                        ?: state.rootfsProgress?.stage?.name.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Button(
+                            onClick = { showRootfsDialog = true },
+                            enabled = !state.rootfsInstalling,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(if (workspace.workspaceShellStatus == me.rerere.workspace.WorkspaceShellStatus.READY) stringResource(R.string.workspace_detail_rootfs_reinstall) else stringResource(R.string.workspace_detail_install_rootfs))
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             CardGroup(
                 title = { Text(stringResource(R.string.workspace_detail_command_environment)) },
@@ -688,6 +761,19 @@ private fun WorkspaceBasicPage(
                         supportingContent = { Text(stringResource(R.string.ssh_key_page_desc_short)) },
                         leadingContent = { CardGroupIcon(HugeIcons.Settings03) },
                         trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
+                    )
+                } else if (workspace?.isLinux == true) {
+                    // PRoot 工作区：命令跑在 rootfs（Ubuntu）里，termex 工具链只对 host 有意义，
+                    // 这里不显示工具链开关，只说明实际环境并保留终端入口。
+                    item(
+                        headlineContent = { Text(stringResource(R.string.workspace_detail_command_environment)) },
+                        supportingContent = { Text(stringResource(R.string.workspace_type_linux)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01) },
+                    )
+                    item(
+                        onClick = onOpenTerminal,
+                        headlineContent = { Text(stringResource(R.string.workspace_terminal)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01) },
                     )
                 } else {
                     val termexInstalled = state.termex?.installed == true
@@ -733,7 +819,37 @@ private fun WorkspaceBasicPage(
                     )
                 }
             }
+
         }
+    }
+    if (showRootfsDialog) {
+        AlertDialog(
+            onDismissRequest = { showRootfsDialog = false },
+            title = { Text(stringResource(R.string.workspace_detail_install_linux_rootfs)) },
+            text = {
+                OutlinedTextField(
+                    value = rootfsUrl,
+                    onValueChange = { rootfsUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.workspace_detail_rootfs_download_url)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = rootfsUrl.isNotBlank(),
+                    onClick = {
+                        showRootfsDialog = false
+                        onInstallRootfs(rootfsUrl.trim())
+                    },
+                ) { Text(stringResource(R.string.common_install)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRootfsDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 }
 

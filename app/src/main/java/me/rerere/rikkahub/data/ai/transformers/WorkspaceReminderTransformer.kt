@@ -66,6 +66,7 @@ internal suspend fun buildWorkspacePromptSections(
     }
 
     val local = workspaceRepository.getDeclaredLocal()
+    val linux = workspaceRepository.getDeclaredLinux()
     val remote = workspaceRepository.getDeclaredSsh()?.let { workspace ->
         workspace.sshTarget()?.let { workspace to it }
     }
@@ -102,7 +103,32 @@ internal suspend fun buildWorkspacePromptSections(
                     ),
                 ) + buildAgentsPrompt(localDir, workspaceCwd)
             )
-        } else {
+        }
+        val linuxDir = linux?.let {
+            runCatching { workspaceRepository.workingDirectory(it.id) }.getOrNull()
+        }
+        if (linux != null && linuxDir != null) {
+            add(
+                renderWorkspacePrompt(
+                    template = template,
+                    values = workspacePromptValues(
+                        workspaceName = linux.name,
+                        workspaceDir = File("/workspace"),
+                        remote = null,
+                        toolchain = null,
+                        enabledTools = enabledTools,
+                        cwd = workspaceCwd,
+                        skillsDir = File("/skills"),
+                        builtinSkillsDir = File("/builtin_skills"),
+                        uploadDir = File("/upload"),
+                        toolPrefix = "linux_",
+                        settings = settings,
+                        linux = true,
+                    ),
+                ) + buildAgentsPrompt(linuxDir, workspaceCwd)
+            )
+        }
+        if (local == null && linux == null) {
             // 没有本地工作区：文件与 shell 工具退回沙箱
             add(buildFileToolsPrompt(sandbox, enabledTools).orEmpty())
         }
@@ -252,6 +278,7 @@ private fun workspacePromptValues(
     uploadDir: File,
     toolPrefix: String,
     settings: Settings,
+    linux: Boolean = false,
 ): Map<String, String> = mapOf(
     WorkspacePromptPlaceholders.WORKSPACE_NAME to workspaceName,
     WorkspacePromptPlaceholders.WORKSPACE_DIR to (
@@ -259,6 +286,8 @@ private fun workspacePromptValues(
         ),
     WorkspacePromptPlaceholders.SHELL_ENV to if (remote != null) {
         buildRemoteShellEnv(remote)
+    } else if (linux) {
+        buildLinuxShellEnv()
     } else {
         buildShellEnv(toolchain)
     },
@@ -288,6 +317,12 @@ private fun buildRemoteShellEnv(target: SshTarget): String = buildString {
             "relative paths resolve against the remote working directory."
     )
 }
+
+private fun buildLinuxShellEnv(): String = """
+    - Commands run in Ubuntu 24.04 Linux through PRoot, with `bash`, `apt`, and standard Linux utilities when installed.
+    - The workspace is mounted at `/workspace`; uploads, tool outputs, skills, and built-in skills are mounted at `/upload`, `/tool_outputs`, `/skills`, and `/builtin_skills`.
+    - `linux_shell` runs inside this Linux rootfs. Package changes persist until the rootfs is reinstalled.
+""".trimIndent()
 
 /** 命令环境说明：原生 shell 一段；启用工具链时把 bash 版本与额外工具合并成一行 */
 private fun buildShellEnv(toolchain: ToolchainEnvironment?): String = buildString {

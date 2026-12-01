@@ -64,7 +64,7 @@ class WorkspaceCompletionProvider(
         if (workspaceDir != null) return true
         val workspace = repository.getById(id) ?: return false
         workspaceDir = repository.workingDirectory(id).absolutePath
-        remote = workspace.isSsh
+        remote = workspace.isRemote
         relativeCwd = currentCwd.toWorkspaceRelativePath()
         return true
     }

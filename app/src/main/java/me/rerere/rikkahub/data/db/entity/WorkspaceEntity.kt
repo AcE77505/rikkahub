@@ -22,7 +22,7 @@ data class WorkspaceEntity(
     val name: String,
     @ColumnInfo("root")
     val root: String,
-    // 已废弃：rootfs 时代的状态位，只为兼容旧库保留，代码不再读写
+    // PRoot rootfs installation state; the existing column is reused to avoid a schema migration.
     @ColumnInfo("shell_status")
     val shellStatus: String = LEGACY_SHELL_STATUS_DISABLED,
     @ColumnInfo("created_at")
@@ -46,7 +46,7 @@ data class WorkspaceEntity(
     // 是否启用 Linux 工具链（bash / openssl / curl / ssh，来源为 bin.mt.termex）
     @ColumnInfo("toolchain_enabled", defaultValue = "0")
     val toolchainEnabled: Boolean = false,
-    // 本地工作区还是 SSH 远程工作区
+    // LOCAL is the legacy Android host sandbox, LINUX is PRoot Ubuntu, SSH is remote.
     @ColumnInfo("type", defaultValue = "LOCAL")
     val type: String = TYPE_LOCAL,
     @ColumnInfo("ssh_host")
@@ -60,6 +60,12 @@ data class WorkspaceEntity(
     val sshRoot: String? = null,
 ) {
     val isSsh: Boolean get() = type == TYPE_SSH
+    val isLinux: Boolean get() = type == TYPE_LINUX
+    val isRemote: Boolean get() = isSsh
+    val isHost: Boolean get() = type == TYPE_LOCAL
+    val workspaceShellStatus: me.rerere.workspace.WorkspaceShellStatus
+        get() = runCatching { me.rerere.workspace.WorkspaceShellStatus.valueOf(shellStatus) }
+            .getOrDefault(me.rerere.workspace.WorkspaceShellStatus.DISABLED)
 
     /** 组装 SSH 连接目标；非 SSH 工作区或未填全时返回 null */
     fun sshTarget(): SshTarget? {
@@ -100,6 +106,7 @@ data class WorkspaceEntity(
         id = id,
         name = name,
         root = root,
+        shellStatus = workspaceShellStatus,
         createdAt = createdAt,
         updatedAt = updatedAt,
         lastAccessAt = lastAccessAt,
@@ -110,6 +117,9 @@ data class WorkspaceEntity(
 
         /** 本地工作区：文件与命令都跑在本 app 的沙箱里 */
         const val TYPE_LOCAL = "LOCAL"
+
+        /** Linux 工作区：本机 Ubuntu Rootfs，经 PRoot 执行 */
+        const val TYPE_LINUX = "LINUX"
 
         /** SSH 工作区：文件与命令都通过 ssh 在远端执行 */
         const val TYPE_SSH = "SSH"

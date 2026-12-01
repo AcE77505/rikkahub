@@ -1952,4 +1952,15 @@
   <string name="setting_tools_local_tools_desc">Gerätefunktionen, die die KI aufrufen kann</string>
   <string name="setting_tools_local_tools_count">%1$d aktiviert</string>
   <string name="setting_tools_always_loaded_dialog_desc">Tool-Namen, die immer im Prompt gesendet werden, einer pro Zeile. Platzhalter * und ? werden unterstützt.</string>
+
+  <string name="workspace_type_local_sandbox">Lokal</string>
+  <string name="workspace_type_linux">Linux (PRoot)</string>
+  <string name="workspace_type_ssh">SSH</string>
+  <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
+  <string name="workspace_detail_rootfs_downloading">Linux-rootfs wird heruntergeladen oder entpackt</string>
+  <string name="workspace_detail_rootfs_ready">Rootfs installiert</string>
+  <string name="workspace_detail_rootfs_first_use">Das rootfs wird bei der ersten Verwendung heruntergeladen</string>
+  <string name="workspace_detail_rootfs_reinstall">Rootfs neu installieren</string>
+  <string name="workspace_detail_install_linux_rootfs">Linux-rootfs installieren</string>
+  <string name="workspace_detail_rootfs_download_url">Download-URL</string>
 </resources>

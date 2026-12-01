@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.ai.tools.local
 import android.content.Context
 import me.rerere.ai.core.Tool
 import me.rerere.rikkahub.data.ai.tools.SSH_TOOL_PREFIX
+import me.rerere.rikkahub.data.ai.tools.LINUX_TOOL_PREFIX
 import me.rerere.rikkahub.data.ai.tools.WorkspaceToolContext
 import me.rerere.rikkahub.data.ai.tools.createWorkspaceTools
 import me.rerere.rikkahub.data.datastore.Settings
@@ -153,6 +154,7 @@ class LocalTools(
 
         // 本地组常驻：声明了本地工作区就用它的目录，否则用沙箱
         val local = workspaceRepository.getDeclaredLocal()
+        val linux = workspaceRepository.getDeclaredLinux()
         val localWorkingDir = local
             ?.let { runCatching { workspaceRepository.workingDirectory(it.id) }.getOrNull() }
             ?: sandbox
@@ -163,23 +165,47 @@ class LocalTools(
         }
 
         return buildList {
-            addAll(
-                createWorkspaceTools(
-                    context = WorkspaceToolContext(
-                        workspaceId = local?.id,
-                        workspaceName = local?.name.orEmpty(),
-                        workingDir = localWorkingDir,
-                        defaultCwd = defaultCwd,
-                        approvals = settings.toolApprovals,
-                        overtimeSeconds = settings.shellOvertimeSeconds,
-                        autoStopOnOvertime = settings.shellAutoStopOnOvertime,
-                        enabledTools = enabledTools,
-                        backgroundShellManager = backgroundShellManager.takeIf { settings.shellBackgroundEnabled },
-                        conversationId = conversationId,
-                    ),
-                    workspaceRepository = workspaceRepository,
+            if (local != null || linux == null) {
+                addAll(
+                    createWorkspaceTools(
+                        context = WorkspaceToolContext(
+                            workspaceId = local?.id,
+                            workspaceName = local?.name.orEmpty(),
+                            workingDir = localWorkingDir,
+                            defaultCwd = defaultCwd,
+                            approvals = settings.toolApprovals,
+                            overtimeSeconds = settings.shellOvertimeSeconds,
+                            autoStopOnOvertime = settings.shellAutoStopOnOvertime,
+                            enabledTools = enabledTools,
+                            backgroundShellManager = backgroundShellManager.takeIf { settings.shellBackgroundEnabled },
+                            conversationId = conversationId,
+                        ),
+                        workspaceRepository = workspaceRepository,
+                    )
                 )
-            )
+            }
+            linux?.let { workspace ->
+                val linuxDir = workspaceRepository.workingDirectory(workspace.id)
+                addAll(
+                    createWorkspaceTools(
+                        context = WorkspaceToolContext(
+                            workspaceId = workspace.id,
+                            workspaceName = workspace.name,
+                            workingDir = linuxDir,
+                            defaultCwd = defaultCwd,
+                            approvals = settings.toolApprovals,
+                            overtimeSeconds = settings.shellOvertimeSeconds,
+                            autoStopOnOvertime = settings.shellAutoStopOnOvertime,
+                            enabledTools = enabledTools,
+                            toolPrefix = LINUX_TOOL_PREFIX,
+                            linuxRootfs = true,
+                            backgroundShellManager = backgroundShellManager.takeIf { settings.shellBackgroundEnabled },
+                            conversationId = conversationId,
+                        ),
+                        workspaceRepository = workspaceRepository,
+                    )
+                )
+            }
             remote?.let { (workspace, target) ->
                 addAll(
                     createWorkspaceTools(

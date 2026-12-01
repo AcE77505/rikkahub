@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets
  *   files/     # 默认工作区目录（未指定 directory 时使用）
  *   home/      # HOME，工作区私有
  *   tmp/       # TMPDIR，工作区私有
- *   linux/     # 旧版 rootfs，已废弃，代码不再读取（保留用户数据不删）
+ *   linux/     # PRoot Linux rootfs
  * ```
  *
  * 指定了自定义工作区目录时，工作目录、HOME 与 TMPDIR 都放到该目录下
@@ -27,6 +27,8 @@ class WorkspaceManager(
     private val shellRunner: WorkspaceShellRunner = HostShellRunner(),
     /** 随 APK 打包的内置命令目录（如 obscura），总是排在 PATH 最前面 */
     private val extraPathPrepend: () -> List<String> = { emptyList() },
+    private val prootShellRunner: WorkspaceShellRunner? = null,
+    private val bindMounts: () -> List<WorkspaceBindMount> = { emptyList() },
 ) {
     private val fileSystem = WorkspaceFileSystem(config)
 
@@ -51,6 +53,147 @@ class WorkspaceManager(
         requireValidRoot(root)
         return File(baseDir, root)
     }
+
+    fun linuxDir(root: String): File = File(workspaceDir(root), LINUX_DIR)
+
+    fun hasRootfs(root: String): Boolean = isUsableRootfs(linuxDir(root))
+
+    fun rootfsShell(root: String): String = rootfsShell(linuxDir(root))
+
+    fun layout(extraMounts: List<WorkspaceBindMount> = emptyList()): WorkspaceLayout {
+        val mounts = mountsOf(extraMounts)
+        val (writable, approval) = mounts.partition { it.writable }
+        return WorkspaceLayout(
+            workspaceDir = ROOTFS_WORKSPACE_DIR,
+            writableRoots = listOf(ROOTFS_WORKSPACE_DIR, "/tmp") + writable.map { it.target.trimEnd('/') },
+            approvalRoots = approval.map { it.target.trimEnd('/') },
+        )
+    }
+
+    fun ensureLinuxWorkspace(root: String, directory: String? = null): File {
+        ensureWorkspace(root, directory)
+        linuxDir(root).mkdirs()
+        return linuxDir(root)
+    }
+
+    fun executeRootfsCommand(
+        root: String,
+        command: String,
+        cwd: String = "",
+        directory: String? = null,
+        overtimeMillis: Long = WorkspaceShellContext.DEFAULT_OVERTIME_MILLIS,
+        autoStopOnOvertime: Boolean = false,
+        stdin: ByteArray? = null,
+        toolchain: ToolchainEnvironment? = null,
+        overflowFileName: String? = null,
+        onOvertime: (() -> Unit)? = null,
+        extraMounts: List<WorkspaceBindMount> = emptyList(),
+    ): WorkspaceCommandResult {
+        require(command.isNotBlank()) { "Command is required" }
+        require(hasRootfs(root)) { "Rootfs is not installed" }
+        val filesDir = targetDir(root, directory).apply { mkdirs() }
+        val workingDir = fileSystem.resolve(filesDir, cwd)
+        require(workingDir.exists() && workingDir.isDirectory) { "Working directory does not exist: $cwd" }
+        val tempDir = tempDir(root, directory).apply { mkdirs() }
+        val context = WorkspaceShellContext(
+            root = root,
+            command = command,
+            cwd = cwd,
+            workingDir = workingDir,
+            homeDir = homeDir(root, directory).apply { mkdirs() },
+            tempDir = tempDir,
+            overtimeMillis = overtimeMillis,
+            autoStopOnOvertime = autoStopOnOvertime,
+            extraEnv = toolchain?.extraEnv.orEmpty(),
+            pathPrepend = pathPrepend(toolchain),
+            stdin = stdin,
+            overflowFile = overflowFileName?.let { File(tempDir, it) },
+            onOvertime = onOvertime,
+            linuxDir = linuxDir(root),
+            filesDir = filesDir,
+            bindMounts = mountsOf(extraMounts + toolchainMounts(toolchain)),
+        )
+        return (prootShellRunner ?: error("PRoot shell runner is not configured")).execute(context)
+    }
+
+    fun startRootfsBackgroundCommand(
+        root: String,
+        command: String,
+        cwd: String,
+        id: String,
+        directory: String? = null,
+        toolchain: ToolchainEnvironment? = null,
+        extraMounts: List<WorkspaceBindMount> = emptyList(),
+    ): WorkspaceBackgroundCommand {
+        require(hasRootfs(root)) { "Rootfs is not installed" }
+        val filesDir = targetDir(root, directory).apply { mkdirs() }
+        val workingDir = fileSystem.resolve(filesDir, cwd)
+        require(workingDir.exists() && workingDir.isDirectory) { "Working directory does not exist: $cwd" }
+        val context = WorkspaceShellContext(
+            root = root,
+            command = command,
+            cwd = cwd,
+            workingDir = workingDir,
+            homeDir = homeDir(root, directory).apply { mkdirs() },
+            tempDir = tempDir(root, directory).apply { mkdirs() },
+            overtimeMillis = 0,
+            extraEnv = toolchain?.extraEnv.orEmpty(),
+            pathPrepend = pathPrepend(toolchain),
+            linuxDir = linuxDir(root),
+            filesDir = filesDir,
+            bindMounts = mountsOf(extraMounts + toolchainMounts(toolchain)),
+        )
+        return (prootShellRunner ?: error("PRoot shell runner is not configured")).startBackground(context, id)
+    }
+
+    fun terminalLaunch(
+        root: String,
+        directory: String? = null,
+        toolchain: ToolchainEnvironment? = null,
+        extraMounts: List<WorkspaceBindMount> = emptyList(),
+    ): WorkspaceTerminalLaunch? {
+        ensureLinuxWorkspace(root, directory)
+        val mounts = mountsOf(extraMounts + toolchainMounts(toolchain))
+        return (prootShellRunner ?: return null).terminalLaunch(
+            WorkspaceTerminalContext(
+                filesDir = targetDir(root, directory),
+                linuxDir = linuxDir(root),
+                tempDir = tempDir(root, directory),
+                bindMounts = mounts,
+                extraEnv = toolchain?.extraEnv.orEmpty(),
+                pathPrepend = pathPrepend(toolchain),
+            )
+        )
+    }
+
+    fun rootfsFile(root: String, path: String, directory: String? = null): File {
+        require(path.startsWith("/")) { "Rootfs path must be absolute: $path" }
+        val normalized = path.trimEnd('/').ifBlank { "/" }
+        KERNEL_FS_MOUNTS.firstOrNull { normalized == it || normalized.startsWith("$it/") }?.let {
+            error("$it is a kernel filesystem and cannot be read as a file, use workspace_shell instead")
+        }
+        mountsOf(emptyList()).sortedByDescending { it.target.trimEnd('/').length }.forEach { mount ->
+            val target = mount.target.trimEnd('/')
+            if (normalized == target || normalized.startsWith("$target/")) {
+                return fileSystem.resolve(mount.source, normalized.removePrefix(target).trimStart('/'))
+            }
+        }
+        if (normalized == ROOTFS_WORKSPACE_DIR || normalized.startsWith("$ROOTFS_WORKSPACE_DIR/")) {
+            return fileSystem.resolve(
+                targetDir(root, directory),
+                normalized.removePrefix(ROOTFS_WORKSPACE_DIR).trimStart('/'),
+            )
+        }
+        return fileSystem.resolve(linuxDir(root), normalized.trimStart('/'))
+    }
+
+    private fun mountsOf(extraMounts: List<WorkspaceBindMount>): List<WorkspaceBindMount> =
+        bindMounts() + extraMounts
+
+    private fun toolchainMounts(toolchain: ToolchainEnvironment?): List<WorkspaceBindMount> =
+        toolchain?.takeIf { it.usable }?.let {
+            listOf(WorkspaceBindMount(it.prefixDir, it.prefixDir.absolutePath))
+        }.orEmpty()
 
     /** 默认工作区目录（未指定自定义目录时） */
     fun filesDir(root: String): File = File(workspaceDir(root), FILES_DIR)
@@ -354,13 +497,16 @@ class WorkspaceManager(
             command
         }
 
-    /** 清理所有工作区下可安全删除的临时内容（不触碰 linux/ 旧 rootfs，也不触碰 home/） */
+    /** 清理工作区宿主机与 rootfs 内的临时目录，不触碰工作区文件或 HOME。 */
     fun cleanupAllTempDirs() {
         val roots = baseDir.listFiles()?.filter { it.isDirectory } ?: return
         for (dir in roots) {
             val root = dir.name
             if (!root.isValidRootName()) continue
             tempDir(root).let { if (it.exists()) it.deleteRecursively() }
+            listOf("tmp", "var/tmp").forEach { path ->
+                File(linuxDir(root), path).let { if (it.exists()) it.deleteRecursively() }
+            }
         }
     }
 
@@ -368,6 +514,15 @@ class WorkspaceManager(
         private const val FILES_DIR = "files"
         private const val HOME_DIR = "home"
         private const val TEMP_DIR = "tmp"
+        private const val LINUX_DIR = "linux"
+        const val ROOTFS_WORKSPACE_DIR = "/workspace"
+        const val ROOTFS_HOME_DIR = "/root"
+        val KERNEL_FS_MOUNTS = listOf("/dev", "/proc", "/sys")
+        fun isUsableRootfs(linuxDir: File): Boolean =
+            linuxDir.isDirectory && File(linuxDir, "bin/sh").exists()
+
+        fun rootfsShell(linuxDir: File): String =
+            if (File(linuxDir, "bin/bash").exists()) "/bin/bash" else "/bin/sh"
 
         /**
          * 工作区目录名 = 用户输入的工作区名，因此要允许中文等 Unicode 字符。

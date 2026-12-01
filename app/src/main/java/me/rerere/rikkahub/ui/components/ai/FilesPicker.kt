@@ -134,7 +134,8 @@ internal fun FilesPicker(
     // 工作区不再按助手绑定：聊天页显示的是被「声明」给 AI 的工作区，本地与 SSH 各最多一个
     val declaredWorkspaces by workspaceRepository.declaredFlow().collectAsState(initial = emptyList())
 
-    val boundWorkspace = declaredWorkspaces.firstOrNull { !it.isSsh }
+    val boundWorkspace = declaredWorkspaces.firstOrNull { it.isHost }
+        ?: declaredWorkspaces.firstOrNull { it.isLinux }
         ?: declaredWorkspaces.firstOrNull()
     val scope = rememberCoroutineScope()
     var cwdWorkspaceDir by remember(boundWorkspace?.id) { mutableStateOf("") }
@@ -420,7 +421,9 @@ private fun WorkspacePickerListItem(
         workspaces.filter { it.id in declaredIds }
     }
     // 详情/终端入口跟随本地工作区，其次远程
-    val primary = declared.firstOrNull { !it.isSsh } ?: declared.firstOrNull()
+    val primary = declared.firstOrNull { it.isHost }
+        ?: declared.firstOrNull { it.isLinux }
+        ?: declared.firstOrNull()
 
     SegmentedListItem(
         onClick = { showSheet = true },

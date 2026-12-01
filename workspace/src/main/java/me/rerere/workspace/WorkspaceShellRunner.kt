@@ -14,15 +14,15 @@ interface WorkspaceShellRunner {
      *
      * 只为本地工作区实现；远程工作区由调用方直接拒绝。
      */
-    fun startBackground(context: WorkspaceShellContext, id: String): WorkspaceBackgroundCommand
+    fun startBackground(context: WorkspaceShellContext, id: String): WorkspaceBackgroundCommand =
+        throw UnsupportedOperationException("Background commands are not supported by this shell")
+
+    fun terminalLaunch(context: WorkspaceTerminalContext): WorkspaceTerminalLaunch? = null
 }
 
 /**
- * 一次 shell 执行的上下文。
- *
- * 命令直接跑在 Android 原生环境（`/system/bin/sh` + toybox）上，不再经过 proot。
- * 启用 Linux 工具链时由 [ToolchainEnvironment] 给出 [extraEnv] 与 [pathPrepend]，
- * 因此 runner 只负责「拼环境 + 起进程 + 收输出」。
+ * 一次 shell 执行的上下文。Host runner 使用 Android 原生 shell；PRoot runner 使用 Linux rootfs。
+ * 启用 Linux 工具链时由 [ToolchainEnvironment] 给出 [extraEnv] 与 [pathPrepend]。
  */
 data class WorkspaceShellContext(
     val root: String,
@@ -52,6 +52,11 @@ data class WorkspaceShellContext(
     val maxOutputChars: Int = MAX_OUTPUT_CHARS,
     /** 首次超过 [overtimeMillis] 时回调一次，用于通知用户命令仍在运行 */
     val onOvertime: (() -> Unit)? = null,
+    val linuxDir: File = workingDir,
+    val filesDir: File = workingDir,
+    val bindMounts: List<WorkspaceBindMount> = emptyList(),
+    /** PRoot 兼容模式：旧内核/内核限制严格时置 PROOT_NO_SECCOMP=1。默认关闭。 */
+    val shellCompatibilityMode: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_OVERTIME_MILLIS = 30_000L
@@ -97,6 +102,11 @@ class HostShellRunner : WorkspaceShellRunner {
 
     private fun defaultShell(): String =
         if (File("/system/bin/sh").exists()) "/system/bin/sh" else "/bin/sh"
+
+    companion object {
+        val shellPath: String
+            get() = if (File("/system/bin/sh").exists()) "/system/bin/sh" else "/bin/sh"
+    }
 }
 
 /** 计算子进程最终的环境变量表：系统 PATH 在前（保证 sh 与 toybox 可用），工具链目录随后 */
@@ -133,6 +143,7 @@ private const val POLL_INTERVAL_MILLIS = 200L
 fun Process.readResult(
     context: WorkspaceShellContext,
     stdinOverride: ByteArray? = null,
+    terminate: Process.() -> Unit = { killProcessGroup() },
 ): WorkspaceCommandResult {
     val overflowFile = context.overflowFile
     val stdout = StreamCollector(inputStream, context.maxOutputChars, overflowFile)
@@ -160,12 +171,12 @@ fun Process.readResult(
             notified = true
             runCatching { context.onOvertime?.invoke() }
             if (context.autoStopOnOvertime) {
-                killProcessGroup()
+                terminate()
                 timedOut = true
                 break
             }
         }
-        if (timedOut) killProcessGroup()
+        if (timedOut) terminate()
         stdinWriter?.join(1_000)
         stdout.join(1_000)
         stderr.join(1_000)
@@ -179,7 +190,7 @@ fun Process.readResult(
         )
     } catch (e: InterruptedException) {
         // 调用方线程被中断（如协程取消时的 runInterruptible），杀掉整个进程组避免孙进程继续执行
-        killProcessGroup()
+        terminate()
         // 进程被杀后 stdout/stderr 会关闭, 这里 join 回收两个采集线程, 避免每次取消泄漏一对线程
         stdinWriter?.join(1_000)
         stdout.join(1_000)

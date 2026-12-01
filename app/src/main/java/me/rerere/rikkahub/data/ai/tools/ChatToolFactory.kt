@@ -243,7 +243,13 @@ class ChatToolFactory(
      * （`ssh_read_file` 使用 `read_file` 的覆盖），避免本地/远程两套文案。
      */
     private fun withToolPromptOverrides(tool: Tool, settings: Settings): Tool {
-        val baseName = if (tool.name.startsWith(SSH_TOOL_PREFIX)) baseWorkspaceToolName(tool.name) else tool.name
+        val baseName = if (
+            tool.name.startsWith(SSH_TOOL_PREFIX) || tool.name.startsWith(LINUX_TOOL_PREFIX)
+        ) {
+            baseWorkspaceToolName(tool.name)
+        } else {
+            tool.name
+        }
         // 技能工具从 use_skill 改名为 view_skill，旧设置里的覆盖继续生效
         val legacyName = if (tool.name == SKILL_VIEW_TOOL_NAME) LEGACY_SKILL_VIEW_TOOL_NAME else null
         val description = settings.toolDescriptionOverrides[tool.name]

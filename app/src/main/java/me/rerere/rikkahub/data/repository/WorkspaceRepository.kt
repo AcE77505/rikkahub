@@ -1,8 +1,10 @@
 package me.rerere.rikkahub.data.repository
 
 import android.util.Log
+import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -11,9 +13,15 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.workspace.BundledExecutables
+import me.rerere.workspace.HostWorkspaceBackend
+import me.rerere.workspace.LocalWorkspaceBackend
 import me.rerere.workspace.SshEnvironment
 import me.rerere.workspace.SshRunner
 import me.rerere.workspace.SshTarget
+import me.rerere.workspace.RootfsInstaller
+import me.rerere.workspace.RootfsInstallProgress
+import me.rerere.workspace.WorkspaceShellStatus
+import me.rerere.workspace.UbuntuRootfs
 import me.rerere.workspace.ToolchainEnvironment
 import me.rerere.workspace.ToolchainManager
 import me.rerere.workspace.WorkspaceBackgroundCommand
@@ -28,8 +36,8 @@ import kotlin.uuid.Uuid
 /**
  * 工作区数据入口。
  *
- * 目录与命令全部走 Android 原生环境：文件是普通 `java.io.File`，命令是 `/system/bin/sh`；
- * 启用「Linux 工具链」时由 [ToolchainManager] 提供 bash 与 lib，HOME / TMPDIR 每工作区独立。
+ * Host 工作区使用 Android 原生环境；Linux 工作区使用本地 PRoot rootfs；SSH 工作区走远端执行。
+ * Host 环境可选用 [ToolchainManager] 提供的 bash 与 lib，HOME / TMPDIR 每工作区独立。
  */
 class WorkspaceRepository(
     private val dao: WorkspaceDAO,
@@ -42,6 +50,7 @@ class WorkspaceRepository(
     private val sshRunner: SshRunner,
     /** 随 APK 打包的内置命令（例如 obscura），安装后位于 nativeLibraryDir */
     private val bundledExecutables: BundledExecutables,
+    private val rootfsInstaller: RootfsInstaller,
 ) {
     fun listFlow(): Flow<List<WorkspaceEntity>> = dao.listFlow()
 
@@ -51,12 +60,14 @@ class WorkspaceRepository(
     /** 内置命令的真实路径；未打包当前 ABI 时为 null */
     fun bundledExecutable(name: String): File? = bundledExecutables.executable(name)
 
-    /** 当前被声明给 AI 的工作区：本地与 SSH 各最多一个 */
+    /** 当前被声明给 AI 的工作区：每种工作区类型各最多一个 */
     fun declaredFlow(): Flow<List<WorkspaceEntity>> = dao.declaredFlow()
 
     suspend fun getDeclared(type: String): WorkspaceEntity? = dao.getDeclaredByType(type)
 
     suspend fun getDeclaredLocal(): WorkspaceEntity? = getDeclared(WorkspaceEntity.TYPE_LOCAL)
+
+    suspend fun getDeclaredLinux(): WorkspaceEntity? = getDeclared(WorkspaceEntity.TYPE_LINUX)
 
     suspend fun getDeclaredSsh(): WorkspaceEntity? = getDeclared(WorkspaceEntity.TYPE_SSH)
 
@@ -193,7 +204,7 @@ class WorkspaceRepository(
         username: String?,
         remoteRoot: String?,
     ) {
-        require(type == WorkspaceEntity.TYPE_LOCAL || type == WorkspaceEntity.TYPE_SSH) {
+        require(type in setOf(WorkspaceEntity.TYPE_LOCAL, WorkspaceEntity.TYPE_LINUX, WorkspaceEntity.TYPE_SSH)) {
             "未知的工作区类型：$type"
         }
         require(port in 1..65535) { "端口必须在 1..65535 之间" }
@@ -204,7 +215,11 @@ class WorkspaceRepository(
                 it.id != id && it.declared && it.type == type
             }
             require(conflict == null) {
-                val label = if (type == WorkspaceEntity.TYPE_SSH) "SSH" else "本地"
+                val label = when (type) {
+                    WorkspaceEntity.TYPE_SSH -> "SSH"
+                    WorkspaceEntity.TYPE_LINUX -> "Linux"
+                    else -> "本地沙箱"
+                }
                 "已有${label}工作区「${conflict?.name}」开启，请先关闭它再切换类型"
             }
         }
@@ -217,6 +232,54 @@ class WorkspaceRepository(
             root = remoteRoot?.trim()?.takeIf { it.isNotEmpty() },
             updatedAt = System.currentTimeMillis(),
         )
+    }
+
+    suspend fun setWorkspaceType(id: String, type: String) {
+        require(type in setOf(WorkspaceEntity.TYPE_LOCAL, WorkspaceEntity.TYPE_LINUX, WorkspaceEntity.TYPE_SSH)) {
+            "未知的工作区类型：$type"
+        }
+        val current = dao.getById(id) ?: error("Workspace not found: $id")
+        if (current.type != type) {
+            val conflict = dao.getAll().firstOrNull { it.id != id && it.declared && it.type == type }
+            require(conflict == null) { "已有同类型工作区「${conflict?.name}」开启" }
+        }
+        dao.setType(id, type, System.currentTimeMillis())
+    }
+
+    fun defaultRootfsUrl(): String = UbuntuRootfs.defaultUrl(Build.SUPPORTED_ABIS)
+
+    suspend fun installRootfs(
+        id: String,
+        url: String,
+        onProgress: (RootfsInstallProgress) -> Unit = {},
+    ) {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(workspace.isLinux) { "Rootfs is available only for Linux workspaces" }
+        dao.setShellStatus(id, WorkspaceShellStatus.INSTALLING.name, System.currentTimeMillis())
+        try {
+            runInterruptible(Dispatchers.IO) {
+                rootfsInstaller.install(workspace.root, url, onProgress)
+            }
+            dao.setShellStatus(id, WorkspaceShellStatus.READY.name, System.currentTimeMillis())
+        } catch (error: CancellationException) {
+            withContext(NonCancellable) {
+                dao.setShellStatus(
+                    id,
+                    if (manager.hasRootfs(workspace.root)) WorkspaceShellStatus.READY.name
+                    else WorkspaceShellStatus.DISABLED.name,
+                    System.currentTimeMillis(),
+                )
+            }
+            throw error
+        } catch (error: Exception) {
+            dao.setShellStatus(
+                id,
+                if (manager.hasRootfs(workspace.root)) WorkspaceShellStatus.READY.name
+                else WorkspaceShellStatus.DISABLED.name,
+                System.currentTimeMillis(),
+            )
+            throw error
+        }
     }
 
     /** SSH 客户端是否可用（依赖 termex 工具链里的 ssh） */
@@ -268,6 +331,25 @@ class WorkspaceRepository(
     suspend fun workingDirectory(id: String): File {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
         return withContext(Dispatchers.IO) { manager.targetDir(workspace.root, workspace.directory) }
+    }
+
+    suspend fun resolveToolFile(id: String, path: String): File {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val normalized = path.replace('\\', '/').trim()
+        require(normalized.isNotEmpty() && !normalized.contains('\u0000')) { "path is required" }
+        return withContext(Dispatchers.IO) {
+            if (workspace.isLinux) {
+                manager.rootfsFile(
+                    workspace.root,
+                    if (normalized.startsWith("/")) normalized else
+                        "${WorkspaceManager.ROOTFS_WORKSPACE_DIR}/$normalized",
+                    workspace.directory,
+                )
+            } else {
+                if (normalized.startsWith("/")) File(normalized)
+                else File(manager.targetDir(workspace.root, workspace.directory), normalized)
+            }
+        }
     }
 
     suspend fun homeDir(id: String): File {
@@ -371,6 +453,34 @@ class WorkspaceRepository(
             .getOrNull()
     }
 
+    suspend fun backend(id: String): me.rerere.workspace.WorkspaceBackend {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh) { "SSH workspaces use the remote workspace adapter" }
+        return withContext(Dispatchers.IO) {
+            val toolchain = toolchainEnvironment(id)
+            if (workspace.isLinux) {
+                // PRoot 不注入 termex 工具链
+                LocalWorkspaceBackend(manager, workspace.root, workspace.directory, null)
+            } else {
+                HostWorkspaceBackend(manager, workspace.root, workspace.directory, toolchain)
+            }
+        }
+    }
+
+    suspend fun terminalLaunch(id: String): me.rerere.workspace.WorkspaceTerminalLaunch? {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(workspace.isLinux) { "A PRoot terminal launch is only available for Linux workspaces" }
+        return withContext(Dispatchers.IO) {
+            manager.ensureLinuxWorkspace(workspace.root, workspace.directory)
+            manager.terminalLaunch(
+                workspace.root,
+                workspace.directory,
+                // PRoot 不注入 termex 工具链
+                toolchain = null,
+            )
+        }
+    }
+
     /**
      * 执行命令。
      *
@@ -403,21 +513,39 @@ class WorkspaceRepository(
             }
         }
         val toolchain = toolchainEnvironment(id)
-        // runInterruptible 让协程取消转化为线程中断，从而打断阻塞的等待并杀掉进程
+        // 远程组与 PRoot 不注入 termex 工具链：PRoot 用 rootfs 自带的 bash/apt，termex（Android 原生工具链）只对 host 有意义
         return runInterruptible(Dispatchers.IO) {
             manager.ensureWorkspace(workspace.root, workspace.directory)
-            manager.executeCommand(
-                root = workspace.root,
-                command = command,
-                cwd = cwd,
-                directory = workspace.directory,
-                overtimeMillis = overtimeMillis,
-                autoStopOnOvertime = autoStopOnOvertime,
-                stdin = stdin,
-                toolchain = toolchain,
-                overflowFileName = overflowFileName,
-                onOvertime = onOvertime,
-            )
+            val execute: (String) -> WorkspaceCommandResult = { shellCommand ->
+                if (workspace.isLinux) {
+                    manager.executeRootfsCommand(
+                        root = workspace.root,
+                        command = shellCommand,
+                        cwd = cwd,
+                        directory = workspace.directory,
+                        overtimeMillis = overtimeMillis,
+                        autoStopOnOvertime = autoStopOnOvertime,
+                        stdin = stdin,
+                        toolchain = null,
+                        overflowFileName = overflowFileName,
+                        onOvertime = onOvertime,
+                    )
+                } else {
+                    manager.executeCommand(
+                        root = workspace.root,
+                        command = shellCommand,
+                        cwd = cwd,
+                        directory = workspace.directory,
+                        overtimeMillis = overtimeMillis,
+                        autoStopOnOvertime = autoStopOnOvertime,
+                        stdin = stdin,
+                        toolchain = toolchain,
+                        overflowFileName = overflowFileName,
+                        onOvertime = onOvertime,
+                    )
+                }
+            }
+            execute(command)
         }
     }
 
@@ -497,14 +625,26 @@ class WorkspaceRepository(
         val toolchain = toolchainEnvironment(id)
         return withContext(Dispatchers.IO) {
             manager.ensureWorkspace(workspace.root, workspace.directory)
-            manager.startBackgroundCommand(
-                root = workspace.root,
-                command = command,
-                cwd = cwd,
-                directory = workspace.directory,
-                toolchain = toolchain,
-                id = taskId,
-            )
+            if (workspace.isLinux) {
+                manager.startRootfsBackgroundCommand(
+                    root = workspace.root,
+                    command = command,
+                    cwd = cwd,
+                    directory = workspace.directory,
+                    // PRoot 不注入 termex 工具链
+                    toolchain = null,
+                    id = taskId,
+                )
+            } else {
+                manager.startBackgroundCommand(
+                    root = workspace.root,
+                    command = command,
+                    cwd = cwd,
+                    directory = workspace.directory,
+                    toolchain = toolchain,
+                    id = taskId,
+                )
+            }
         }
     }
 

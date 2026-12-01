@@ -60,6 +60,12 @@ interface WorkspaceDAO {
     @Query("UPDATE workspaces SET toolchain_enabled = :enabled, updated_at = :updatedAt WHERE id = :id")
     suspend fun setToolchainEnabled(id: String, enabled: Boolean, updatedAt: Long): Int
 
+    @Query("UPDATE workspaces SET type = :type, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setType(id: String, type: String, updatedAt: Long): Int
+
+    @Query("UPDATE workspaces SET shell_status = :status, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setShellStatus(id: String, status: String, updatedAt: Long): Int
+
     /** 切换工作区类型并写入 SSH 连接参数（同一事务里改，避免出现「类型是 SSH 但没地址」的中间态） */
     @Query(
         "UPDATE workspaces SET type = :type, ssh_host = :host, ssh_port = :port, " +
