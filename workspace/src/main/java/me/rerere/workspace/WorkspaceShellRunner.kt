@@ -55,6 +55,8 @@ data class WorkspaceShellContext(
     val linuxDir: File = workingDir,
     val filesDir: File = workingDir,
     val bindMounts: List<WorkspaceBindMount> = emptyList(),
+    /** PRoot 兼容模式：旧内核/内核限制严格时置 PROOT_NO_SECCOMP=1。默认关闭。 */
+    val shellCompatibilityMode: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_OVERTIME_MILLIS = 30_000L

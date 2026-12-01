@@ -433,16 +433,16 @@ class RootfsInstaller(
                     path.endsWith(".tar.xz") || path.endsWith(".txz") -> TAR_XZ
                     else -> TAR_GZ
                 }
-
-                @RequiresApi(Build.VERSION_CODES.O)
-                private object RootfsApi26 {
-                    fun createHardLink(target: File, source: File): Result<Unit> = runCatching {
-                        Files.createLink(target.toPath(), source.toPath())
-                    }
-                }
             }
 
             fun fromFile(file: File): ArchiveFormat = fromUrl(file.name)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private object RootfsApi26 {
+        fun createHardLink(target: File, source: File): Result<Unit> = runCatching {
+            Files.createLink(target.toPath(), source.toPath())
         }
     }
 
