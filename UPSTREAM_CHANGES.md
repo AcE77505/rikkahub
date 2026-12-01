@@ -14,6 +14,7 @@
 - 本批次（2026-11-28）：后台任务提示词补充约束——启动后台任务后不要守着它（不等待、不反复轮询），继续其它工作或直接回复，靠完成通知获取结果。详见第 8.3 节。
 - 维护策略（2026-11-12）：**Phone Use（AI 操作屏幕）永远不会纳入修改范围，除了从上游按例同步的情况。** 功能兼容性（支持的 Android 版本、渠道、动作集合）完全由上游项目决定，本 fork 不主动改造。详见第 4 节第 13 条与第 15.2 节。
 - 旧版文档以 `6304a995` 为基线记录当时未提交的改动；这些改动已经进入 `master`，相关章节保留作历史说明。
+- 本批次（2026-12-01，PR #3）：**加回 PRoot/Linux 工作区**。以「上游 `WorkspaceBackend` 骨架」重搭 `workspace` 模块——引入 `WorkspaceBackend` + `LocalWorkspaceBackend`(PRoot) + `ProotShellRunner`/`RootfsInstaller`/`RootfsPatcher`/`ProotTermination` 与 4 个 proot `.so`，并新增 `HostWorkspaceBackend`（保留 fork 的 Android 原生沙箱）。工作区现支持三类：本地沙箱 / Linux(PRoot) / SSH。详见第 29 节。
 
 ---
 
@@ -69,6 +70,7 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 | 助手导出/导入 | 原生助手 JSON、第三方对话配置 | `AssistantSerializer`、`AssistantImporter` |
 | 助手配置工具 | AI 读写其他助手 | `AssistantConfigTools`、`LocalTools` |
 | 工作区/工具链 | shell 硬超时、su 直通 shim | `WorkspaceRepository`、`ToolchainManager` |
+| Linux(PRoot) 工作区 | `WorkspaceBackend` 骨架 + PRoot/Rootfs 后端，三类可选（本地沙箱 / Linux(PRoot) / SSH） | `workspace/WorkspaceBackend`、`LocalWorkspaceBackend`、`HostWorkspaceBackend`、`ProotShellRunner`、`RootfsInstaller` |
 | 数据备份分项 | 聊天记录 / MCP / 助手 / 所有可备份内容，逐项合并或覆盖，兼容旧版归档 | `BackupItem`、`BackupFields`、`BackupManager`、`DatabaseBackupTables` |
 | DeepSeek 导入 | 官方导出 ZIP 解析、变动识别、覆盖/保留/并存、独立预览页 | `DeepSeekImporter`、`DeepSeekImportPreviewActivity`、`BackupVM` |
 | 其他助手记忆工具 | 列出/读取/写入/删除其他助手的记忆文件，支持按本地路径导入 | `AssistantConfigTools`、`LocalTools`、`MemoryRepository` |
@@ -360,16 +362,14 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 - 助手多组提示词 / 预设对话、`assistant_config` 工具、`AssistantSerializer` 导出导入。
 - `SU_COMMAND` + `$PREFIX/su-shim` 的 su 修复；shell 显式 `overtime` 硬超时。
 
-### 7.3 未合并的上游工作区架构
+### 7.3 上游工作区架构（历史记录，已由第 29 节取代）
 
-上游 3.1.2 的工作区是 `WorkspaceBackend` + `RootfsInstaller` + `SshWorkspaceBackend` / `SshConnectionPool`（含跳板机）架构，与 fork 已重构掉的 proot/rootfs 方案不兼容。以下内容**未合并并已删除**，fork 继续使用自己的 `SshRunner` 与本机工作区实现：
+> **状态更新（2026-12-01）：本小节记录的是 2026-11-08 合并 3.1.2 时的历史取舍，现已过时。**
+> 当时为保住 fork 的「Android 原生 + termex」本机工作区，暂未合并上游 `WorkspaceBackend` + `RootfsInstaller` + `SshWorkspaceBackend` 架构，并删除了这些文件。
+> **PR #3 已把 `WorkspaceBackend` + PRoot/Rootfs 重新引入**，fork 现同时支持「本地沙箱（Android 原生）/ Linux(PRoot) / SSH」三类工作区，详见第 29 节。下面保留原文仅作历史说明：
 
-- `workspace/.../WorkspaceBackend.kt`、`LocalWorkspaceBackend.kt`、`RootfsInstaller.kt`、`ProotTermination.kt`、`WorkspaceBackgroundCommand.kt`
-- `workspace/.../ssh/*`（`SshConfig`、`SshConnection`、`SshConnectionPool`、`SshShell`、`SshWorkspaceBackend`）及对应测试
-- `app/.../data/model/SshWorkspaceSettings.kt`、`WorkspaceSshEditorPage.kt` / `WorkspaceSshEditorVM.kt`、`SshTerminalTransport.kt`、`SecretCipher.kt`
-- 后台 shell：`BackgroundShellManager` / `BackgroundShellForegroundService` / `BackgroundTasksSheet`、`BackgroundShellLogTailTest`（依赖上游 `WorkspaceBackgroundCommand`）
-
-因此上游的「SSH 跳板机」「后台运行 shell」能力在本 fork 中**暂不可用**，后续如需支持应基于 fork 的 `SshRunner` / `WorkspaceShellRunner` 单独适配。
+- 上游 3.1.2 的工作区是 `WorkspaceBackend` + `RootfsInstaller` + `SshWorkspaceBackend` / `SshConnectionPool`（含跳板机）架构，当时与 fork 已重构掉的 proot/rootfs 方案不兼容而未合并；后台 shell 后来已在第 8 节用 fork 的 `HostShellRunner` 重新实现。
+- **现状**：PRoot 与 `WorkspaceBackend` 已加回（第 29 节）；fork 的 SSH 仍用自有 `SshRunner`（未迁移到上游 `SshConnectionPool`/跳板机）；本地沙箱以新增的 `HostWorkspaceBackend` 并列存在。
 
 ### 7.4 合并后验证
 
@@ -1606,3 +1606,67 @@ queued → attached_to_agent_message → provider_request_started in_prompt=true
 - **空内容插话**：`takePendingParts()` 不重新校验内容，若入队时 `parts` 里有空白 `Text`，会生成一条「只有前缀、没有内容」的消息。
 - `stripMidTurnSteerPrefix()` 目前只有测试在用，生产代码没有调用点；会话里存的是原话，暂时不需要。
 - 未做 i18n：前缀是英文，`values-ar` 等语言目录未补新增文案。
+
+---
+
+## 29. 加回 Linux(PRoot) 工作区（2026-12-01，PR #3）
+
+历史上 fork 为保住「Android 原生 + termex」本机工作区，删除了上游的 `WorkspaceBackend` + PRoot/Rootfs 架构（见第 7.3 节历史说明）。本批次以「贴上游骨架、未来同步冲突最小」为目标重搭 `workspace` 模块，加回 PRoot，工作区最终支持三类：**本地沙箱（Android 原生）/ Linux(PRoot) / SSH**。
+
+### 29.1 架构：贴上游 WorkspaceBackend 骨架
+
+- 引入上游 `WorkspaceBackend` 接口 + `WorkspaceLayout`；各工作区类型用各自的 backend 实现：
+  - `LocalWorkspaceBackend`：PRoot（在 rootfs 内执行命令/读写文件/终端），取自上游。
+  - `HostWorkspaceBackend`：**新增**，承载 fork 原有的「Android 原生 `/system/bin/sh` + toybox」本机沙箱，作为并列插件，不污染上游共有文件。
+  - SSH：仍用 fork 自有 `SshRunner`（未迁移到上游 `SshConnectionPool`/跳板机，降低回归风险）。
+- PRoot 全套取自上游：`ProotShellRunner`、`RootfsInstaller`、`RootfsPatcher`、`ProotTermination`，以及 `workspace/src/main/jniLibs/{arm64-v8a,x86_64}/libproot_{exec,loader}.so`（共 4 个，约 0.6MB）。
+
+### 29.2 数据层
+
+- `WorkspaceEntity`：新增 `TYPE_LINUX = "LINUX"` 与 `isLinux`；`TYPE_LOCAL` 语义仍为「本地沙箱（Android 原生）」，`TYPE_SSH` 不变。三类并存。
+- rootfs 状态复用已有的 `workspaces.shell_status` 列（DISABLED / INSTALLING / READY），**无需新增列、数据库版本不变（仍 35）**。
+- 声明（declared）按类型互斥：本地 / Linux / SSH 各允许声明一个，三者可同时声明。
+- `WorkspaceRepository`：`executeCommand` / `startBackgroundCommand` / `backend` / `terminalLaunch` 按类型分流（SSH→`sshRunner`；Linux→PRoot；本地→Host）。
+
+### 29.3 rootfs 安装
+
+- 下载 Ubuntu base（`ubuntu-base-24.04.3-base-<arch>.tar.gz`），**按设备 ABI 选**：`arm64-v8a`→`arm64`，`x86_64`→`amd64`（旧实现硬编码 arm64 的 bug 已修正）；用户可在安装弹窗改写 URL，重装失败会保留原 rootfs。
+- `RootfsInstaller` 解包到 `workspaceDir/linux/`，`bin/sh`/`bin/bash` 齐全；`RootfsPatcher` 在每次执行前修补 `etc/resolv.conf`（默认 DNS 现为 `8.8.8.8` / `223.5.5.5`，**已移除不可达的 1.1.1.1**）、`hosts`、`hostname`、`locale`、`group`。
+
+### 29.4 挂载表与终端
+
+- 命令执行与终端共用**同一份 bind 挂载表**（来自 DI）：`/upload`、`/tool_outputs`、`/skills`、`/builtin_skills` 等，终端也能看到上传目录（历史 bug 已规避）。
+- `terminalLaunch` 用共享挂载表在 rootfs 内起 shell；SSH 终端仍走 `ssh -tt`。
+
+### 29.5 提示词与工具
+
+- `WorkspaceReminderTransformer` 按声明的工作区类型分别渲染 `<workspace>` 段：Linux 段给出 Ubuntu/PRoot、`/workspace`、`/upload` 等挂载路径；工具清单按前缀区分（Linux 组 `linux_*`）。
+- 工具分组：host 组无前缀（`shell`/`read_file`…），Linux 组 `linux_` 前缀，SSH 组 `ssh_` 前缀；三者可同时挂载，靠工具名前缀与提示词区分。
+- **PRoot(Linux) 工作区不再注入 termex 工具链**：命令/后台/终端/backend 均传 `toolchain = null`，rootfs 用自带 bash/apt，避免 termex 的 bin 抢命中或挂载污染；termex 工具链仅对本地沙箱有意义。
+- 聊天 UI：`ShellToolUI` 等 6 个工作区工具卡片标题按工具名前缀加来源标签（`Linux (PRoot) · ` / `SSH · `，host 不加），解决多工作区并存时都显示为「Shell」的混淆。
+
+### 29.6 UI
+
+- `WorkspaceDetailPage`：连接类型由开关改为**三选一**（本地 / Linux(PRoot) / SSH）；PRoot 显示 rootfs 安装卡片（状态/进度/重装/可改 URL 的安装弹窗），命令环境卡片三分支——PRoot 不显示 termex 工具链开关，显示「Linux (PRoot)」并保留终端入口。
+- `WorkspaceSelectSheet`、`FilesPicker`、`@` 补全、`WorkspaceDocumentsProvider` 中 `isSsh` 判断扩展为「是否远程 / 是否 PRoot」。
+- 连接类型按钮文案「本地沙箱」简化为「本地」（8 种语言）。
+
+### 29.7 相关文件
+
+| 文件 | 说明 |
+|---|---|
+| `workspace/.../WorkspaceBackend.kt`、`LocalWorkspaceBackend.kt` | 取自上游的骨架与 PRoot 实现 |
+| `workspace/.../HostWorkspaceBackend.kt` | 新增：fork 的 Android 原生沙箱 backend |
+| `workspace/.../ProotShellRunner.kt`、`RootfsInstaller.kt`、`RootfsPatcher.kt`、`ProotTermination.kt`、`UbuntuRootfs.kt` | PRoot 后端、下载安装、修补、终止、默认 URL |
+| `workspace/.../jniLibs/{arm64-v8a,x86_64}/libproot_{exec,loader}.so` | 4 个原生二进制 |
+| `workspace/.../WorkspaceManager.kt`、`WorkspaceShellRunner.kt` | 回填 `linuxDir`/`hasRootfs`/`rootfsShell`/挂载常量与 `WorkspaceShellContext`（含 `linuxDir`/`bindMounts`/`shellCompatibilityMode`） |
+| `data/db/entity/WorkspaceEntity.kt`、`data/repository/WorkspaceRepository.kt`、`di/RepositoryModule.kt` | `TYPE_LINUX`、三分流、挂载表注入 |
+| `data/ai/tools/local/LocalTools.kt`、`data/ai/tools/WorkspaceTools.kt`、`WorkspaceReminderTransformer.kt` | 按类型分流工具与提示词 |
+| `ui/pages/extensions/workspace/*`、`ui/components/message/tools/WorkspaceToolUIs.kt` | 三类 UI、rootfs 安装卡、来源标签 |
+
+### 29.8 已知限制 / 注意
+
+- **PRoot 与 chroot 的区别**：能控制下载/解包/PRoot 不等于能做 chroot。chroot 需 root（`mount`/`pivot_root` 要特权），且要真挂 `/proc`/`/sys`/`/dev`/`/devpts`/`/dev/shm`、修 dev 软链、退出时清理挂载；非 root 上 PRoot 已是上限。若要 chroot，只能做成「已 root 设备可选后端」，同一份 rootfs 目录可直接复用，但要另写挂载/卸载生命周期（参考 tmoe 的 chroot 脚本）。
+- **真机验证未做**：rootfs 下载安装、PRoot 内 bash/apt、终端、后台命令、三类切换目前只到「编译通过 + 代码审查」，需在设备上（arm64 与 x86_64）实测。
+- **SSH 未迁移上游实现**：fork 保留自有 `SshRunner`；上游 `SshConnectionPool`/跳板机特性本 fork 仍不提供。
+- 安装 rootfs 是长任务，需联网下载数十 MB；`UbuntuRootfs` 默认 URL 指向 `cdimage.ubuntu.com`，发行版升级后可能 404，用户可在安装弹窗改 URL。
