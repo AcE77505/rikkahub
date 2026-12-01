@@ -1955,7 +1955,7 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="setting_tools_local_tools_count">%1$d 個有効</string>
   <string name="setting_tools_always_loaded_dialog_desc">常にプロンプトに送信するツール名。1 行に 1 つ、ワイルドカード * と ? に対応。</string>
 
-  <string name="workspace_type_local_sandbox">ローカルサンドボックス</string>
+  <string name="workspace_type_local_sandbox">ローカル</string>
   <string name="workspace_type_linux">Linux (PRoot)</string>
   <string name="workspace_type_ssh">SSH</string>
   <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>

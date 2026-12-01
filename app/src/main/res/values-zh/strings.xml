@@ -2356,7 +2356,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="quick_start_page_tools_enable">开启工具</string>
   <string name="setting_tools_quickstart_hint">工具标题右侧带竖拇指表情的工具是推荐工具。只展示部分工具，全部工具可在配置完成后在设置-工具打开。</string>
 
-  <string name="workspace_type_local_sandbox">本地沙箱</string>
+  <string name="workspace_type_local_sandbox">本地</string>
   <string name="workspace_type_linux">Linux (PRoot)</string>
   <string name="workspace_type_ssh">SSH</string>
   <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>

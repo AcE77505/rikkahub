@@ -762,6 +762,19 @@ private fun WorkspaceBasicPage(
                         leadingContent = { CardGroupIcon(HugeIcons.Settings03) },
                         trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
                     )
+                } else if (workspace?.isLinux == true) {
+                    // PRoot 工作区：命令跑在 rootfs（Ubuntu）里，termex 工具链只对 host 有意义，
+                    // 这里不显示工具链开关，只说明实际环境并保留终端入口。
+                    item(
+                        headlineContent = { Text(stringResource(R.string.workspace_detail_command_environment)) },
+                        supportingContent = { Text(stringResource(R.string.workspace_type_linux)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01) },
+                    )
+                    item(
+                        onClick = onOpenTerminal,
+                        headlineContent = { Text(stringResource(R.string.workspace_terminal)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01) },
+                    )
                 } else {
                     val termexInstalled = state.termex?.installed == true
                     switchItem(

@@ -1953,7 +1953,7 @@
   <string name="setting_tools_local_tools_count">مفعّل: %1$d</string>
   <string name="setting_tools_always_loaded_dialog_desc">أسماء الأدوات التي تُرسل دائمًا في التوجيه، اسم واحد في كل سطر. تدعم أحرف البدل * و ?</string>
 
-  <string name="workspace_type_local_sandbox">صندوق محلي</string>
+  <string name="workspace_type_local_sandbox">محلي</string>
   <string name="workspace_type_linux">Linux (PRoot)</string>
   <string name="workspace_type_ssh">SSH</string>
   <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>

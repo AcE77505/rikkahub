@@ -1953,7 +1953,7 @@
   <string name="setting_tools_local_tools_count">已開啟%1$d個</string>
   <string name="setting_tools_always_loaded_dialog_desc">始終傳送提示詞的工具名稱。每行一條，支援萬用字元 * 與 ?</string>
 
-  <string name="workspace_type_local_sandbox">本機沙箱</string>
+  <string name="workspace_type_local_sandbox">本機</string>
   <string name="workspace_type_linux">Linux (PRoot)</string>
   <string name="workspace_type_ssh">SSH</string>
   <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>

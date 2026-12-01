@@ -459,7 +459,8 @@ class WorkspaceRepository(
         return withContext(Dispatchers.IO) {
             val toolchain = toolchainEnvironment(id)
             if (workspace.isLinux) {
-                LocalWorkspaceBackend(manager, workspace.root, workspace.directory, toolchain)
+                // PRoot 不注入 termex 工具链
+                LocalWorkspaceBackend(manager, workspace.root, workspace.directory, null)
             } else {
                 HostWorkspaceBackend(manager, workspace.root, workspace.directory, toolchain)
             }
@@ -474,7 +475,8 @@ class WorkspaceRepository(
             manager.terminalLaunch(
                 workspace.root,
                 workspace.directory,
-                toolchain = toolchainEnvironment(id),
+                // PRoot 不注入 termex 工具链
+                toolchain = null,
             )
         }
     }
@@ -511,7 +513,7 @@ class WorkspaceRepository(
             }
         }
         val toolchain = toolchainEnvironment(id)
-        // runInterruptible 让协程取消转化为线程中断，从而打断阻塞的等待并杀掉进程
+        // 远程组与 PRoot 不注入 termex 工具链：PRoot 用 rootfs 自带的 bash/apt，termex（Android 原生工具链）只对 host 有意义
         return runInterruptible(Dispatchers.IO) {
             manager.ensureWorkspace(workspace.root, workspace.directory)
             val execute: (String) -> WorkspaceCommandResult = { shellCommand ->
@@ -524,7 +526,7 @@ class WorkspaceRepository(
                         overtimeMillis = overtimeMillis,
                         autoStopOnOvertime = autoStopOnOvertime,
                         stdin = stdin,
-                        toolchain = toolchain,
+                        toolchain = null,
                         overflowFileName = overflowFileName,
                         onOvertime = onOvertime,
                     )
@@ -629,7 +631,8 @@ class WorkspaceRepository(
                     command = command,
                     cwd = cwd,
                     directory = workspace.directory,
-                    toolchain = toolchain,
+                    // PRoot 不注入 termex 工具链
+                    toolchain = null,
                     id = taskId,
                 )
             } else {

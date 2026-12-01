@@ -1955,7 +1955,7 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="setting_tools_local_tools_count">%1$d개 사용 중</string>
   <string name="setting_tools_always_loaded_dialog_desc">항상 프롬프트에 전송되는 도구 이름. 한 줄에 하나씩, 와일드카드 * 와 ? 지원.</string>
 
-  <string name="workspace_type_local_sandbox">로컬 샌드박스</string>
+  <string name="workspace_type_local_sandbox">로컬</string>
   <string name="workspace_type_linux">Linux (PRoot)</string>
   <string name="workspace_type_ssh">SSH</string>
   <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>

@@ -2357,7 +2357,7 @@
   <string name="quick_start_page_tools_enable">Choose tools</string>
   <string name="setting_tools_quickstart_hint">Tools with a thumbs-up next to their title are recommended. Only some tools are shown here; you can open all of them in Settings - Tools after finishing setup.</string>
 
-  <string name="workspace_type_local_sandbox">Local sandbox</string>
+  <string name="workspace_type_local_sandbox">Local</string>
   <string name="workspace_type_linux">Linux (PRoot)</string>
   <string name="workspace_type_ssh">SSH</string>
   <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
