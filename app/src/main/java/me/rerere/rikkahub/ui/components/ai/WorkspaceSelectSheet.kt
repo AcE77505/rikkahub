@@ -76,7 +76,7 @@ internal fun WorkspaceSelectSheet(
                 val remote = workspaces.filter { it.isRemote }
                 if (host.isNotEmpty()) {
                     WorkspaceGroup(
-                        title = "本地沙箱",
+                        title = stringResource(R.string.workspace_type_local_sandbox),
                         workspaces = host,
                         declaredIds = declaredIds,
                         onSelect = onSelect,
@@ -84,7 +84,7 @@ internal fun WorkspaceSelectSheet(
                 }
                 if (linux.isNotEmpty()) {
                     WorkspaceGroup(
-                        title = "Linux (PRoot)",
+                        title = stringResource(R.string.workspace_type_linux),
                         workspaces = linux,
                         declaredIds = declaredIds,
                         onSelect = onSelect,
@@ -152,7 +152,11 @@ private fun WorkspaceGroup(
             status = if (workspace.isRemote) {
                 workspace.sshTarget()?.endpoint ?: workspace.sshHost
             } else if (workspace.isLinux) {
-                workspace.workspaceShellStatus.name
+                when (workspace.workspaceShellStatus) {
+                    me.rerere.workspace.WorkspaceShellStatus.READY -> stringResource(R.string.workspace_detail_rootfs_ready)
+                    me.rerere.workspace.WorkspaceShellStatus.INSTALLING -> stringResource(R.string.workspace_detail_installing)
+                    else -> workspace.workspaceShellStatus.name
+                }
             } else {
                 workspace.directory?.takeIf { it.isNotBlank() }
             },

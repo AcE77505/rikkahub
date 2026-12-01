@@ -521,7 +521,7 @@ private fun WorkspaceBasicPage(
                         Text(
                             when {
                                 workspace?.isSsh == true -> stringResource(R.string.workspace_detail_connection_ssh)
-                                workspace?.isLinux == true -> "Linux (PRoot)"
+                                workspace?.isLinux == true -> stringResource(R.string.workspace_type_linux)
                                 else -> stringResource(R.string.workspace_detail_connection_local)
                             }
                         )
@@ -534,9 +534,9 @@ private fun WorkspaceBasicPage(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         listOf(
-                            "本地沙箱" to WorkspaceEntity.TYPE_LOCAL,
-                            "Linux (PRoot)" to WorkspaceEntity.TYPE_LINUX,
-                            "SSH" to WorkspaceEntity.TYPE_SSH,
+                            stringResource(R.string.workspace_type_local_sandbox) to WorkspaceEntity.TYPE_LOCAL,
+                            stringResource(R.string.workspace_type_linux) to WorkspaceEntity.TYPE_LINUX,
+                            stringResource(R.string.workspace_type_ssh) to WorkspaceEntity.TYPE_SSH,
                         ).forEach { (label, type) ->
                             val selected = when (type) {
                                 WorkspaceEntity.TYPE_SSH -> workspace?.isSsh == true
@@ -682,16 +682,16 @@ private fun WorkspaceBasicPage(
 
         if (workspace?.isLinux == true) {
             item {
-                CardGroup(title = { Text("Linux rootfs") }) {
+                CardGroup(title = { Text(stringResource(R.string.workspace_detail_area_rootfs)) }) {
                     item(
-                        headlineContent = { Text("Ubuntu 24.04 (PRoot)") },
+                        headlineContent = { Text(stringResource(R.string.workspace_detail_rootfs_headline)) },
                         supportingContent = {
                             Text(
                                 when {
-                                    state.rootfsInstalling -> "正在下载或解压 Linux rootfs"
+                                    state.rootfsInstalling -> stringResource(R.string.workspace_detail_rootfs_downloading)
                                     workspace.workspaceShellStatus == me.rerere.workspace.WorkspaceShellStatus.READY ->
-                                        "Rootfs 已安装"
-                                    else -> "首次使用时需要联网下载 rootfs"
+                                        stringResource(R.string.workspace_detail_rootfs_ready)
+                                    else -> stringResource(R.string.workspace_detail_rootfs_first_use)
                                 },
                             )
                         },
@@ -718,7 +718,7 @@ private fun WorkspaceBasicPage(
                             enabled = !state.rootfsInstalling,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
-                            Text(if (workspace.workspaceShellStatus == me.rerere.workspace.WorkspaceShellStatus.READY) "重装 rootfs" else "安装 rootfs")
+                            Text(if (workspace.workspaceShellStatus == me.rerere.workspace.WorkspaceShellStatus.READY) stringResource(R.string.workspace_detail_rootfs_reinstall) else stringResource(R.string.workspace_detail_install_rootfs))
                         }
                     }
                 }
@@ -812,13 +812,13 @@ private fun WorkspaceBasicPage(
     if (showRootfsDialog) {
         AlertDialog(
             onDismissRequest = { showRootfsDialog = false },
-            title = { Text("安装 Linux rootfs") },
+            title = { Text(stringResource(R.string.workspace_detail_install_linux_rootfs)) },
             text = {
                 OutlinedTextField(
                     value = rootfsUrl,
                     onValueChange = { rootfsUrl = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("下载 URL") },
+                    label = { Text(stringResource(R.string.workspace_detail_rootfs_download_url)) },
                     singleLine = true,
                 )
             },
@@ -829,7 +829,7 @@ private fun WorkspaceBasicPage(
                         showRootfsDialog = false
                         onInstallRootfs(rootfsUrl.trim())
                     },
-                ) { Text("安装") }
+                ) { Text(stringResource(R.string.common_install)) }
             },
             dismissButton = {
                 TextButton(onClick = { showRootfsDialog = false }) {

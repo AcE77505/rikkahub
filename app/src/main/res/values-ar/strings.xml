@@ -1952,4 +1952,15 @@
   <string name="setting_tools_local_tools_desc">قدرات الجهاز التي يمكن للذكاء الاصطناعي استدعاؤها</string>
   <string name="setting_tools_local_tools_count">مفعّل: %1$d</string>
   <string name="setting_tools_always_loaded_dialog_desc">أسماء الأدوات التي تُرسل دائمًا في التوجيه، اسم واحد في كل سطر. تدعم أحرف البدل * و ?</string>
+
+  <string name="workspace_type_local_sandbox">صندوق محلي</string>
+  <string name="workspace_type_linux">Linux (PRoot)</string>
+  <string name="workspace_type_ssh">SSH</string>
+  <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
+  <string name="workspace_detail_rootfs_downloading">جارٍ تنزيل أو فك ضغط Linux rootfs</string>
+  <string name="workspace_detail_rootfs_ready">تم تثبيت Rootfs</string>
+  <string name="workspace_detail_rootfs_first_use">يتم تنزيل rootfs عند الاستخدام الأول</string>
+  <string name="workspace_detail_rootfs_reinstall">إعادة تثبيت rootfs</string>
+  <string name="workspace_detail_install_linux_rootfs">تثبيت Linux rootfs</string>
+  <string name="workspace_detail_rootfs_download_url">رابط التنزيل</string>
 </resources>

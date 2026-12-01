@@ -1952,4 +1952,15 @@
   <string name="setting_tools_local_tools_desc">AI 可以呼叫的裝置能力</string>
   <string name="setting_tools_local_tools_count">已開啟%1$d個</string>
   <string name="setting_tools_always_loaded_dialog_desc">始終傳送提示詞的工具名稱。每行一條，支援萬用字元 * 與 ?</string>
+
+  <string name="workspace_type_local_sandbox">本機沙箱</string>
+  <string name="workspace_type_linux">Linux (PRoot)</string>
+  <string name="workspace_type_ssh">SSH</string>
+  <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
+  <string name="workspace_detail_rootfs_downloading">正在下載或解壓 Linux rootfs</string>
+  <string name="workspace_detail_rootfs_ready">Rootfs 已安裝</string>
+  <string name="workspace_detail_rootfs_first_use">首次使用時需連網下載 rootfs</string>
+  <string name="workspace_detail_rootfs_reinstall">重新安裝 rootfs</string>
+  <string name="workspace_detail_install_linux_rootfs">安裝 Linux rootfs</string>
+  <string name="workspace_detail_rootfs_download_url">下載 URL</string>
 </resources>

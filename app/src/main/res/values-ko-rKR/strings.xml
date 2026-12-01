@@ -1954,4 +1954,15 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="setting_tools_local_tools_desc">AI가 호출할 수 있는 기기 기능</string>
   <string name="setting_tools_local_tools_count">%1$d개 사용 중</string>
   <string name="setting_tools_always_loaded_dialog_desc">항상 프롬프트에 전송되는 도구 이름. 한 줄에 하나씩, 와일드카드 * 와 ? 지원.</string>
+
+  <string name="workspace_type_local_sandbox">로컬 샌드박스</string>
+  <string name="workspace_type_linux">Linux (PRoot)</string>
+  <string name="workspace_type_ssh">SSH</string>
+  <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
+  <string name="workspace_detail_rootfs_downloading">Linux rootfs 다운로드 또는 압축 해제 중</string>
+  <string name="workspace_detail_rootfs_ready">Rootfs 설치됨</string>
+  <string name="workspace_detail_rootfs_first_use">처음 사용할 때 rootfs를 다운로드합니다</string>
+  <string name="workspace_detail_rootfs_reinstall">rootfs 재설치</string>
+  <string name="workspace_detail_install_linux_rootfs">Linux rootfs 설치</string>
+  <string name="workspace_detail_rootfs_download_url">다운로드 URL</string>
 </resources>

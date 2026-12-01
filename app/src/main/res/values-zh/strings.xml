@@ -2355,4 +2355,15 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="quick_start_page_tools_summary">已开启 %1$d 个工具</string>
   <string name="quick_start_page_tools_enable">开启工具</string>
   <string name="setting_tools_quickstart_hint">工具标题右侧带竖拇指表情的工具是推荐工具。只展示部分工具，全部工具可在配置完成后在设置-工具打开。</string>
+
+  <string name="workspace_type_local_sandbox">本地沙箱</string>
+  <string name="workspace_type_linux">Linux (PRoot)</string>
+  <string name="workspace_type_ssh">SSH</string>
+  <string name="workspace_detail_rootfs_headline">Ubuntu 24.04 (PRoot)</string>
+  <string name="workspace_detail_rootfs_downloading">正在下载或解压 Linux rootfs</string>
+  <string name="workspace_detail_rootfs_ready">Rootfs 已安装</string>
+  <string name="workspace_detail_rootfs_first_use">首次使用时需要联网下载 rootfs</string>
+  <string name="workspace_detail_rootfs_reinstall">重装 rootfs</string>
+  <string name="workspace_detail_install_linux_rootfs">安装 Linux rootfs</string>
+  <string name="workspace_detail_rootfs_download_url">下载 URL</string>
 </resources>
