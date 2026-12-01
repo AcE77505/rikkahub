@@ -1,10 +1,10 @@
 package me.rerere.workspace
 
+import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 private const val KILL_WAIT_MS = 2_000L
 private const val KILL_ROUNDS = 10
@@ -25,22 +25,22 @@ private const val PID_WAIT_MS = 1_000L
 internal fun terminateProot(process: Process, pidFile: File, graceMillis: Long = 0) {
     val pids = readPids(process, pidFile)
     if (pids == null) {
-        process.destroyForcibly()
-        process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS)
+        process.destroyCompat()
+        process.waitForCompat(KILL_WAIT_MS)
         return
     }
     val (shellPid, prootPid) = pids
     if (graceMillis > 0) {
         // 命令本身先收到 SIGTERM; 直接结束 shell 会让 --kill-on-exit 立刻 SIGKILL 其余进程
         (traceesOf(prootPid) - shellPid).ifEmpty { listOf(shellPid) }.forEach { signal(it, OsConstants.SIGTERM) }
-        if (process.waitFor(graceMillis, TimeUnit.MILLISECONDS)) return
+        if (process.waitForCompat(graceMillis)) return
     }
     repeat(KILL_ROUNDS) {
         traceesOf(prootPid).forEach { signal(it, OsConstants.SIGKILL) }
-        if (process.waitFor(KILL_ROUND_WAIT_MS, TimeUnit.MILLISECONDS)) return
+        if (process.waitForCompat(KILL_ROUND_WAIT_MS)) return
     }
-    process.destroyForcibly()
-    process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS)
+    process.destroyCompat()
+    process.waitForCompat(KILL_WAIT_MS)
 }
 
 // 刚启动时 shell 可能还没写入进程号, 稍等片刻
@@ -52,8 +52,28 @@ private fun readPids(process: Process, pidFile: File): Pair<Int, Int>? {
             ?.split(' ')
             ?.mapNotNull { it.toIntOrNull() }
         if (pids != null && pids.size == 2) return pids[0] to pids[1]
-        if (!process.isAlive || System.currentTimeMillis() > deadline) return null
+        if (!process.isAliveCompat() || System.currentTimeMillis() > deadline) return null
         Thread.sleep(50)
+    }
+}
+
+private fun Process.isAliveCompat(): Boolean = runCatching { exitValue() }.isFailure
+
+private fun Process.waitForCompat(timeoutMillis: Long): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMillis
+    while (isAliveCompat()) {
+        val remaining = deadline - System.currentTimeMillis()
+        if (remaining <= 0) return false
+        Thread.sleep(minOf(50L, remaining))
+    }
+    return true
+}
+
+private fun Process.destroyCompat() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        destroyForcibly()
+    } else {
+        destroy()
     }
 }
 

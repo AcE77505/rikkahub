@@ -270,38 +270,38 @@ class WorkspaceDetailVM(
             val status = withContext(Dispatchers.IO) { repository.termexStatus() }
             _state.update { it.copy(termex = status) }
         }
+    }
 
-        fun setWorkspaceType(type: String) {
-            viewModelScope.launch {
-                try {
-                    repository.setWorkspaceType(id, type)
-                    loadWorkspace()
-                    refresh()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    _settingsError.value = error.message.orEmpty()
-                }
+    fun setWorkspaceType(type: String) {
+        viewModelScope.launch {
+            try {
+                repository.setWorkspaceType(id, type)
+                loadWorkspace()
+                refresh()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _settingsError.value = error.message.orEmpty()
             }
         }
+    }
 
-        fun installRootfs(url: String) {
-            if (state.value.rootfsInstalling) return
-            viewModelScope.launch {
-                _state.update { it.copy(rootfsInstalling = true, rootfsProgress = null) }
-                try {
-                    repository.installRootfs(id, url) { progress ->
-                        _state.update { it.copy(rootfsProgress = progress) }
-                    }
-                    loadWorkspace()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    _settingsError.value = error.message.orEmpty()
-                    loadWorkspace()
-                } finally {
-                    _state.update { it.copy(rootfsInstalling = false) }
+    fun installRootfs(url: String) {
+        if (state.value.rootfsInstalling) return
+        viewModelScope.launch {
+            _state.update { it.copy(rootfsInstalling = true, rootfsProgress = null) }
+            try {
+                repository.installRootfs(id, url) { progress ->
+                    _state.update { it.copy(rootfsProgress = progress) }
                 }
+                loadWorkspace()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _settingsError.value = error.message.orEmpty()
+                loadWorkspace()
+            } finally {
+                _state.update { it.copy(rootfsInstalling = false) }
             }
         }
     }

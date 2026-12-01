@@ -1,5 +1,7 @@
 package me.rerere.workspace
 
+import android.os.Build
+import androidx.annotation.RequiresApi
 import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.File
@@ -200,17 +202,17 @@ class RootfsInstaller(
     private fun createSymlink(root: File, target: File, linkName: String) {
         if (linkName.isBlank()) return
         val linkTarget = if (File(linkName).isAbsolute) {
-            File(linkName)
+            linkName
         } else {
             val resolved = File(target.parentFile ?: root, linkName).canonicalFile
             val rootFile = root.canonicalFile
             require(resolved.path == rootFile.path || resolved.path.startsWith(rootFile.path + File.separator)) {
                 "Symlink escapes rootfs: ${target.name}"
             }
-            (target.parentFile ?: root).toPath().relativize(resolved.toPath()).toFile()
+            relativePath(target.parentFile ?: root, resolved)
         }
         target.delete()
-        Files.createSymbolicLink(target.toPath(), linkTarget.toPath())
+        SymlinkCompat.create(target, linkTarget).getOrThrow()
     }
 
     private fun createHardLink(root: File, target: File, linkName: String) {
@@ -218,13 +220,13 @@ class RootfsInstaller(
         val source = root.safeResolve(linkName)
         if (!source.exists()) return
         target.delete()
-        runCatching {
-            Files.createLink(target.toPath(), source.toPath())
-        }.recoverCatching { error ->
-            if (error !is IOException &&
-                error !is UnsupportedOperationException &&
-                error !is SecurityException
-            ) {
+        val linked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            RootfsApi26.createHardLink(target, source)
+        } else {
+            Result.failure(UnsupportedOperationException("Hard links require API 26"))
+        }
+        linked.recoverCatching { error ->
+            if (error !is IOException && error !is UnsupportedOperationException && error !is SecurityException) {
                 throw error
             }
             source.copyTo(target, overwrite = true)
@@ -232,6 +234,15 @@ class RootfsInstaller(
             target.setWritable(source.canWrite(), true)
             target.setExecutable(source.canExecute(), false)
         }.getOrThrow()
+    }
+
+    private fun relativePath(fromDir: File, target: File): String {
+        val from = fromDir.canonicalPath.split(File.separatorChar).filter { it.isNotEmpty() }
+        val to = target.canonicalPath.split(File.separatorChar).filter { it.isNotEmpty() }
+        val common = from.zip(to).takeWhile { (left, right) -> left == right }.size
+        return (List(from.size - common) { ".." } + to.drop(common))
+            .joinToString(File.separator)
+            .ifBlank { "." }
     }
 
     private fun InputStream.readTarHeader(): TarHeader? {
@@ -421,6 +432,13 @@ class RootfsInstaller(
                 return when {
                     path.endsWith(".tar.xz") || path.endsWith(".txz") -> TAR_XZ
                     else -> TAR_GZ
+                }
+
+                @RequiresApi(Build.VERSION_CODES.O)
+                private object RootfsApi26 {
+                    fun createHardLink(target: File, source: File): Result<Unit> = runCatching {
+                        Files.createLink(target.toPath(), source.toPath())
+                    }
                 }
             }
 

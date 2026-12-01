@@ -1,7 +1,6 @@
 package me.rerere.workspace
 
 import java.io.File
-import java.nio.file.Files
 
 class RootfsPatcher {
     fun patch(
@@ -25,7 +24,7 @@ class RootfsPatcher {
     ) {
         val resolvConf = File(etcDir, "resolv.conf")
         val shouldWrite = when {
-            Files.isSymbolicLink(resolvConf.toPath()) -> true
+            SymlinkCompat.isSymbolicLink(resolvConf) -> true
             !resolvConf.exists() -> true
             !resolvConf.isFile -> true
             else -> resolvConf.readText()
@@ -38,7 +37,7 @@ class RootfsPatcher {
         }
         if (!shouldWrite) return
 
-        if (resolvConf.exists() || Files.isSymbolicLink(resolvConf.toPath())) {
+        if (resolvConf.exists() || SymlinkCompat.isSymbolicLink(resolvConf)) {
             resolvConf.delete()
         }
 
