@@ -251,7 +251,10 @@ class SkillsVM(
                 val bytes = if (file.path == skillMdFile.path) {
                     skillMdBytes
                 } else {
-                    downloadRaw(info, file.path) ?: run { complete = false; null }
+                    downloadRaw(info, file.path) ?: run {
+                        complete = false
+                        null
+                    }
                 } ?: continue
                 if (bytes.size > MAX_FILE_BYTES) {
                     complete = false
@@ -297,8 +300,12 @@ class SkillsVM(
         // 按字节下载，避免图片等二进制附属文件被当作 UTF-8 文本解码而损坏
         val fileContents = LinkedHashMap<String, ByteArray>()
         for ((relativePath, downloadUrl) in files) {
-            val content = if (relativePath == "SKILL.md") skillMdBytes else downloadBytes(downloadUrl)
-                ?: error(context.getString(R.string.skills_page_import_error_download_file, relativePath))
+            val content = if (relativePath == "SKILL.md") {
+                skillMdBytes
+            } else {
+                downloadBytes(downloadUrl)
+                    ?: error(context.getString(R.string.skills_page_import_error_download_file, relativePath))
+            }
             fileContents[relativePath] = content
         }
 
@@ -467,26 +474,7 @@ class SkillsVM(
         return true
     }
 
-    private data class GitHubRepoInfo(
-        val owner: String,
-        val repo: String,
-        val branch: String,
-        val path: String,
-    )
-
-    private fun parseGitHubUrl(url: String): GitHubRepoInfo? {
-        val trimmed = url.trim().trimEnd('/')
-        // https://github.com/owner/repo
-        // https://github.com/owner/repo/tree/branch
-        // https://github.com/owner/repo/tree/branch/sub/path
-        val regex = Regex("""https://github\.com/([^/]+)/([^/]+)(?:/tree/([^/]+)(/.*)?)?""")
-        val match = regex.matchEntire(trimmed) ?: return null
-        val owner = match.groupValues[1]
-        val repo = match.groupValues[2]
-        val branch = match.groupValues[3].ifBlank { "HEAD" }
-        val subPath = match.groupValues[4].trimStart('/')
-        return GitHubRepoInfo(owner, repo, branch, subPath)
-    }
+    private fun parseGitHubUrl(url: String): GitHubRepoInfo? = parseGitHubRepoUrl(url)
 
     private fun downloadBytes(url: String): ByteArray? {
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -504,4 +492,42 @@ class SkillsVM(
             connection.disconnect()
         }
     }
+}
+
+/** GitHub 地址解析结果；[path] 是仓库内的子目录（已去掉 `.git`、`blob`/`tree` 段与文件名） */
+internal data class GitHubRepoInfo(
+    val owner: String,
+    val repo: String,
+    val branch: String,
+    val path: String,
+)
+
+/**
+ * 解析用户粘贴的 GitHub 地址，支持：
+ * - `https://github.com/owner/repo`
+ * - `https://github.com/owner/repo/tree/<branch>/<sub/path>`
+ * - `https://github.com/owner/repo/blob/<branch>/<sub/path>/SKILL.md`（文件地址，取所在目录）
+ * - 结尾带 `.git`
+ *
+ * 解析不出来返回 null。抽成顶层函数以便单测，不依赖 ViewModel。
+ */
+internal fun parseGitHubRepoUrl(url: String): GitHubRepoInfo? {
+    val trimmed = url.trim()
+        .substringBefore('#')
+        .substringBefore('?')
+        .trimEnd('/')
+        .removeSuffix(".git")
+        // （在 removeSuffix 之后再 trimEnd，处理 ...git/ 这类地址）
+        .trimEnd('/')
+    val regex = Regex("""https?://(?:www\.)?github\.com/([^/]+)/([^/]+)(?:/(?:tree|blob)/([^/]+))?(/.*)?""")
+    val match = regex.matchEntire(trimmed) ?: return null
+    val owner = match.groupValues[1].takeIf { it.isNotBlank() } ?: return null
+    val repo = match.groupValues[2].takeIf { it.isNotBlank() } ?: return null
+    val branch = match.groupValues[3].ifBlank { "HEAD" }
+    var subPath = match.groupValues[4].trimStart('/')
+    // blob 地址指向单个文件（如 SKILL.md），技能导入要以它所在的目录为范围
+    if (subPath.endsWith("/SKILL.md", ignoreCase = true) || subPath.equals("SKILL.md", ignoreCase = true)) {
+        subPath = subPath.substringBeforeLast('/', missingDelimiterValue = "")
+    }
+    return GitHubRepoInfo(owner = owner, repo = repo, branch = branch, path = subPath)
 }

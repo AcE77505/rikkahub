@@ -404,6 +404,10 @@ class WorkspaceDetailVM(
     suspend fun sshReconnectCommand(environment: SshEnvironment): Result<String> =
         repository.sshReconnectCommand(id, environment)
 
+    /** 只导入公钥的命令（sshd 已在运行，只差授权时用） */
+    suspend fun sshImportKeyCommand(): Result<String> =
+        repository.sshImportKeyCommand(id)
+
     private fun loadWorkspace() {
         viewModelScope.launch {
             val workspace = repository.getById(id)

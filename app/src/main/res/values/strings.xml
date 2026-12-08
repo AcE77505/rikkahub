@@ -2067,6 +2067,9 @@
     <string name="workspace_detail_ssh_reconnect_hint">Use this after the terminal restarts; it only starts sshd.</string>
     <string name="workspace_detail_ssh_reconnect_termux">Termux reconnect</string>
     <string name="workspace_detail_ssh_reconnect_linux">Linux reconnect</string>
+    <string name="workspace_detail_ssh_import_key">Import public key</string>
+    <string name="workspace_detail_ssh_import_key_hint">Use this when sshd is already running and only the key is missing. It appends this app\'s public key to ~/.ssh/authorized_keys and does not install or restart anything.</string>
+    <string name="workspace_detail_ssh_import_key_action">Copy import command</string>
   <string name="subagent_page_title">Sub-agents</string>
   <string name="subagent_global_settings">Global settings</string>
   <string name="subagent_default_model">Default sub-agent model</string>

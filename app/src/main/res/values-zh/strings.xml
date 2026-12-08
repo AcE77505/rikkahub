@@ -1921,6 +1921,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_detail_ssh_reconnect_hint">终端重启后使用，只负责启动 sshd。</string>
   <string name="workspace_detail_ssh_reconnect_termux">Termux 重连</string>
   <string name="workspace_detail_ssh_reconnect_linux">Linux 重连</string>
+  <string name="workspace_detail_ssh_import_key">导入公钥</string>
+  <string name="workspace_detail_ssh_import_key_hint">sshd 已在运行、只差授权时使用：把本应用的公钥追加到 ~/.ssh/authorized_keys，不装包也不重启服务。</string>
+  <string name="workspace_detail_ssh_import_key_action">复制导入命令</string>
   <string name="workspace_page_path_preview">工作区目录</string>
   <string name="workspace_page_path_invalid">此名称无法用作目录名</string>
   <string name="workspace_page_rename_path_hint">重命名不会改变目录名，也不会移动已有文件。</string>

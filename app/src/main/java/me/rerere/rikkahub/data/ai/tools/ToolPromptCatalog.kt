@@ -496,9 +496,13 @@ internal val TOOL_PROMPT_ENTRIES: List<ToolPromptEntry> = listOf(
             - Never tell the user a capability is unavailable before searching.
             - When the user's request is vague, search before asking questions: the right tool may already exist.
             - Batch independent calls in one `call_tool` request; wait for results before calls that depend on them.
-            - Search results carry a status. A server marked not connected will connect on first call; one marked
-              unavailable will keep failing, so report that instead of retrying.
-            - If the user names an MCP tool, or you need one, and it cannot be connected, say so explicitly.
+            - Search results carry a status. A server marked not connected will connect on first call. A server
+              marked unavailable may still recover (for example after the user refreshes it in Settings → MCP),
+              so try the call once before concluding anything. Only report a server as unreachable after a real
+              call to it fails; never say so based on the status alone.
+            - Only after a call to an MCP tool actually fails because its server cannot be connected, tell the user
+              it cannot be connected and suggest opening Settings → MCP to refresh that server. Do not claim a server
+              is unreachable before you have tried to call it.
             """
         ),
     ),
@@ -509,7 +513,9 @@ internal val TOOL_PROMPT_ENTRIES: List<ToolPromptEntry> = listOf(
             Invoke one or more tools found by search_tools.
             Each call uses the exact tool name and a JSON-encoded object string of arguments.
             Use "{}" for no arguments. Calls keep individual approval and results; execution is not atomic.
-            If a tool fails because its server cannot be connected, tell the user it cannot be connected.
+            If a call actually fails because its MCP server cannot be connected, tell the user it cannot be connected
+            and suggest opening Settings → MCP to refresh that server. Only mention this after a real failure; never
+            claim a server is unreachable before trying it.
         """.let(::desc),
     ),
 )

@@ -1,0 +1,1 @@
+KEY={{public_key}}; mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys; grep -Fqx "$KEY" ~/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "$KEY" >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys; echo "OK $(whoami)"

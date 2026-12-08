@@ -604,15 +604,17 @@ private fun MessagePartsBlock(
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     part.parts.fastForEach { inner ->
                                         when (inner) {
-                                            is UIMessagePart.Text -> MarkdownBlock(
-                                                content = inner.text.replaceRegexes(
-                                                    assistant = assistant,
-                                                    scope = AssistantAffectScope.USER,
-                                                    visual = true,
-                                                ),
-                                                onClickCitation = handleClickCitation,
-                                                onOpenPath = onOpenPath,
-                                            )
+                                            is UIMessagePart.Text -> SelectableContent {
+                                                MarkdownBlock(
+                                                    content = inner.text.replaceRegexes(
+                                                        assistant = assistant,
+                                                        scope = AssistantAffectScope.USER,
+                                                        visual = true,
+                                                    ),
+                                                    onClickCitation = handleClickCitation,
+                                                    onOpenPath = onOpenPath,
+                                                )
+                                            }
 
                                             is UIMessagePart.Image -> ZoomableAsyncImage(
                                                 model = inner.url,

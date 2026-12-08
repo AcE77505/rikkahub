@@ -217,6 +217,15 @@ class SshRunner(
         }
 
     /**
+     * 只把 app 的公钥写进远端 `~/.ssh/authorized_keys` 的单行命令（模板在 assets/ssh/public_key_import.sh）。
+     *
+     * 用于 sshd 已经跑起来、只差授权的情况：不装包、不重启服务，也不依赖远端有 python/pip。
+     * 命令幂等：公钥已在文件里时不会重复追加。
+     */
+    fun importKeyCommand(keyPair: SshKeyPair): String =
+        asset("public_key_import.sh").replace("{{public_key}}", keyPair.publicKey.shellQuote())
+
+    /**
      * Termux 初始化命令（模板在 assets/ssh/termux_setup.sh）。
      *
      * 命令保持单行：Termux 终端粘贴多行脚本时，`2>/dev/null` 里的 `>` 很容易被当成续行。
@@ -271,19 +280,25 @@ class SshRunner(
         val environment = environment()
         val args = buildList {
             add("-tt")
-            add("-p"); add(target.port.toString())
-            add("-i"); add(key.privateKey.absolutePath)
+            add("-p")
+            add(target.port.toString())
+            add("-i")
+            add(key.privateKey.absolutePath)
             // 只用密钥登录，避免终端卡在口令输入
-            add("-o"); add("BatchMode=yes")
-            add("-o"); add("StrictHostKeyChecking=accept-new")
-            add("-o"); add("UserKnownHostsFile=${knownHostsFile.absolutePath}")
-            add("-o"); add("ConnectTimeout=10")
-            add("-o"); add("LogLevel=ERROR")
+            add("-o")
+            add("BatchMode=yes")
+            add("-o")
+            add("StrictHostKeyChecking=accept-new")
+            add("-o")
+            add("UserKnownHostsFile=${knownHostsFile.absolutePath}")
+            add("-o")
+            add("ConnectTimeout=10")
+            add("-o")
+            add("LogLevel=ERROR")
             add("${target.username}@${target.host}")
             // 远端目录不是 home 时先 cd 再起登录 shell
             val root = target.remoteRoot.trim()
             if (root.isNotEmpty() && root != "~") {
-                add("--")
                 add("cd ${root.shellQuote()} && exec \"\${SHELL:-sh}\" -l")
             }
         }
@@ -348,7 +363,8 @@ class SshRunner(
             add("-o")
             add("LogLevel=ERROR")
             add("${target.username}@${target.host}")
-            add("--")
+            // 不要再加 `--`：host 之后的所有参数会被原样拼成远端命令，
+            // 加 `--` 会让远端 shell 把它当成选项并报 `sh: --: invalid option`
             add(remoteCommand)
         }
         return exec(

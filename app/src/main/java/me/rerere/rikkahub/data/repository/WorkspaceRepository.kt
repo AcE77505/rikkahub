@@ -1,7 +1,7 @@
 package me.rerere.rikkahub.data.repository
 
-import android.util.Log
 import android.os.Build
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -15,19 +15,19 @@ import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.workspace.BundledExecutables
 import me.rerere.workspace.HostWorkspaceBackend
 import me.rerere.workspace.LocalWorkspaceBackend
+import me.rerere.workspace.RootfsInstallProgress
+import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.SshEnvironment
 import me.rerere.workspace.SshRunner
 import me.rerere.workspace.SshTarget
-import me.rerere.workspace.RootfsInstaller
-import me.rerere.workspace.RootfsInstallProgress
-import me.rerere.workspace.WorkspaceShellStatus
-import me.rerere.workspace.UbuntuRootfs
 import me.rerere.workspace.ToolchainEnvironment
 import me.rerere.workspace.ToolchainManager
+import me.rerere.workspace.UbuntuRootfs
 import me.rerere.workspace.WorkspaceBackgroundCommand
 import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceManager
+import me.rerere.workspace.WorkspaceShellStatus
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -265,8 +265,11 @@ class WorkspaceRepository(
             withContext(NonCancellable) {
                 dao.setShellStatus(
                     id,
-                    if (manager.hasRootfs(workspace.root)) WorkspaceShellStatus.READY.name
-                    else WorkspaceShellStatus.DISABLED.name,
+                    if (manager.hasRootfs(workspace.root)) {
+                        WorkspaceShellStatus.READY.name
+                    } else {
+                        WorkspaceShellStatus.DISABLED.name
+                    },
                     System.currentTimeMillis(),
                 )
             }
@@ -274,8 +277,11 @@ class WorkspaceRepository(
         } catch (error: Exception) {
             dao.setShellStatus(
                 id,
-                if (manager.hasRootfs(workspace.root)) WorkspaceShellStatus.READY.name
-                else WorkspaceShellStatus.DISABLED.name,
+                if (manager.hasRootfs(workspace.root)) {
+                    WorkspaceShellStatus.READY.name
+                } else {
+                    WorkspaceShellStatus.DISABLED.name
+                },
                 System.currentTimeMillis(),
             )
             throw error
@@ -305,6 +311,17 @@ class WorkspaceRepository(
             runCatching {
                 val target = requireSshCommandTarget(id)
                 sshRunner.reconnectCommand(target, environment)
+            }
+        }
+
+    /**
+     * 只导入公钥的单行命令：sshd 已在跑、只差授权时用，不装包也不重启服务。
+     */
+    suspend fun sshImportKeyCommand(id: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                requireSshCommandTarget(id)
+                sshRunner.importKeyCommand(sshRunner.ensureKeyPair())
             }
         }
 
@@ -341,13 +358,19 @@ class WorkspaceRepository(
             if (workspace.isLinux) {
                 manager.rootfsFile(
                     workspace.root,
-                    if (normalized.startsWith("/")) normalized else
-                        "${WorkspaceManager.ROOTFS_WORKSPACE_DIR}/$normalized",
+                    if (normalized.startsWith("/")) {
+                        normalized
+                    } else {
+                        "${WorkspaceManager.ROOTFS_WORKSPACE_DIR}/$normalized"
+                    },
                     workspace.directory,
                 )
             } else {
-                if (normalized.startsWith("/")) File(normalized)
-                else File(manager.targetDir(workspace.root, workspace.directory), normalized)
+                if (normalized.startsWith("/")) {
+                    File(normalized)
+                } else {
+                    File(manager.targetDir(workspace.root, workspace.directory), normalized)
+                }
             }
         }
     }

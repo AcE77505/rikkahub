@@ -98,6 +98,7 @@ import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.FolderCode
 import me.rerere.hugeicons.stroke.FolderOpen
+import me.rerere.hugeicons.stroke.Key01
 import me.rerere.hugeicons.stroke.Refresh01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Share08
@@ -257,6 +258,7 @@ fun WorkspaceDetailPage(id: String) {
                         onTestSsh = vm::testSshConnection,
                         onSetupCommand = vm::sshSetupCommand,
                         onReconnectCommand = vm::sshReconnectCommand,
+                        onImportKeyCommand = vm::sshImportKeyCommand,
                         onOpenTerminalHome = {
                             navController.navigate(Screen.SettingTerminalDirectory(id))
                         },
@@ -399,6 +401,7 @@ private fun WorkspaceBasicPage(
     onTestSsh: () -> Unit,
     onSetupCommand: suspend (SshEnvironment) -> Result<String>,
     onReconnectCommand: suspend (SshEnvironment) -> Result<String>,
+    onImportKeyCommand: suspend () -> Result<String>,
     onOpenTerminalHome: () -> Unit,
     onOpenTerminal: () -> Unit,
 ) {
@@ -674,6 +677,18 @@ private fun WorkspaceBasicPage(
                             ) {
                                 Text(stringResource(R.string.workspace_detail_ssh_reconnect_linux))
                             }
+                        }
+                    }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_import_key)) },
+                        supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_import_key_hint)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.Key01) },
+                    ) {
+                        Button(
+                            onClick = { copyCommand { onImportKeyCommand() } },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.workspace_detail_ssh_import_key_action))
                         }
                     }
                 }

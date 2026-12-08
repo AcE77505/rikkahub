@@ -8,15 +8,40 @@ import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+/** 服务端临时故障的 HTTP 状态码：限流与网关/服务过载，通常过一会儿重试就能成功 */
+private val RETRYABLE_STATUS = Regex("""\b(429|500|502|503|504)\b""")
+
+/**
+ * 判断一次失败是否值得重试。
+ *
+ * 除了网络层的 [IOException]（连不上、超时、读到一半断开），还认服务端返回的临时状态码：
+ * provider 把非 2xx 直接抛成 `Exception("Failed to get response: 429 ...")`，
+ * 这类限流 / 过载错误重试即可恢复，不能当作终态直接中断对话。
+ */
+internal fun isRetryableFailure(error: Throwable): Boolean {
+    if (error is IOException) return true
+    val message = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+    if (message.isBlank()) return false
+    if (RETRYABLE_STATUS.containsMatchIn(message)) return true
+    val lower = message.lowercase()
+    return "rate limit" in lower ||
+        "too many requests" in lower ||
+        "overloaded" in lower ||
+        "service unavailable" in lower ||
+        "temporarily unavailable" in lower
+}
+
 /**
  * 请求模型失败时的重试策略：最多重试 [maxRetries] 次，等待时间从 [initialDelay] 开始每次翻倍。
  *
- * 默认只重试 [IOException]，也就是连不上、超时、读到一半断开这类网络故障。
+ * 默认重试网络故障，以及 429/5xx 这类服务端临时错误（见 [isRetryableFailure]）。
  */
 data class RetryPolicy(
     val maxRetries: Int,
     val initialDelay: Duration = 1.seconds,
-    val retryOn: (Throwable) -> Boolean = { it is IOException },
+    val retryOn: (Throwable) -> Boolean = ::isRetryableFailure,
 ) {
     companion object {
         val NONE = RetryPolicy(maxRetries = 0)

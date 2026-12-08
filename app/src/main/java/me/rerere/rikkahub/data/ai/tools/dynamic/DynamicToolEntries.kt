@@ -43,7 +43,9 @@ private fun createSearchToolsTool(dynamic: DynamicTools, overlays: PromptOverlay
         - the request is vague and you need to know what is available before answering
         Pass an exact tool name if you already know it; otherwise pass short keywords.
         Results must be invoked through $CALL_TOOL_NAME.
-        If an MCP tool the user named or you need cannot be connected, tell the user it cannot be connected.
+        Only if a call to an MCP tool actually fails because its server cannot be connected, tell the user it
+        cannot be connected and suggest refreshing that server in Settings → MCP. Do not claim a server is
+        unreachable before you have tried to call it.
     """.trimIndent(),
     systemPrompt = overlays.systemPrompt(SEARCH_TOOLS_NAME)?.let { custom ->
         { _, _ -> custom }
@@ -120,6 +122,9 @@ private fun createCallTool(dynamic: DynamicTools, overlays: PromptOverlays): Too
         Invoke one or more tools found by $SEARCH_TOOLS_NAME.
         Each call uses the exact tool name and a JSON-encoded object string of arguments.
         Use "{}" for no arguments. Calls keep individual approval and results; execution is not atomic.
+        If a call actually fails because its MCP server cannot be connected, tell the user it cannot be connected
+        and suggest opening Settings → MCP to refresh that server. Only mention this after a real failure; never
+        claim a server is unreachable before trying it.
     """.trimIndent(),
     // 审批按目标工具逐个判断：批量调用不能整体放行，否则等于绕过每个工具的审批设置
     needsApproval = { input -> dynamic.hasPendingApproval(input) },
