@@ -282,7 +282,7 @@ private fun Process.closeQuietly() {
     }
 }
 
-private class StreamWriter(
+internal class StreamWriter(
     private val stream: OutputStream,
     private val bytes: ByteArray,
 ) {
@@ -309,7 +309,7 @@ private class StreamWriter(
  * 超过 [maxChars] 后不再丢弃：若给了 [overflowFile]，溢出部分流式写入该文件，
  * 让模型可以用 head / tail / grep 读回完整输出；没有溢出文件时（stderr）仍然丢弃。
  */
-private class StreamCollector(
+internal class StreamCollector(
     stream: InputStream,
     private val maxChars: Int = MAX_OUTPUT_CHARS,
     private val overflowFile: File? = null,

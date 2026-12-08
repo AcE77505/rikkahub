@@ -225,7 +225,7 @@ fun WorkspaceSshEditorPage(id: String?) {
             }
             item {
                 CardGroup(title = { Text(stringResource(R.string.workspace_detail_ssh_setup)) }) {
-                    item(
+                    formItem(
                         headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_setup)) },
                         supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_hint)) },
                         leadingContent = { CardGroupIcon(HugeIcons.CloudServer) },
@@ -243,7 +243,7 @@ fun WorkspaceSshEditorPage(id: String?) {
                             ) { Text(stringResource(R.string.workspace_detail_ssh_setup_linux)) }
                         }
                     }
-                    item(
+                    formItem(
                         headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_reconnect)) },
                         supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_reconnect_hint)) },
                         leadingContent = { CardGroupIcon(HugeIcons.Connect) },
@@ -261,7 +261,7 @@ fun WorkspaceSshEditorPage(id: String?) {
                             ) { Text(stringResource(R.string.workspace_detail_ssh_reconnect_linux)) }
                         }
                     }
-                    item(
+                    formItem(
                         headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_import_key)) },
                         supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_import_key_hint)) },
                         leadingContent = { CardGroupIcon(HugeIcons.Key01) },
