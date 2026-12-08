@@ -693,17 +693,34 @@ class WorkspaceRepository(
     private suspend fun sshBackend(workspace: WorkspaceEntity): SshWorkspaceBackend {
         var settings = workspace.sshSettings() ?: error("SSH 配置不存在")
         val jump = settings.jumpHost
-        if (settings.hostKey == null || jump != null && jump.hostKey == null) {
+        val resolveRemoteDir = !settings.remoteDir.trim().startsWith("/")
+        if (
+            settings.hostKey == null ||
+            (jump != null && jump.hostKey == null) ||
+            resolveRemoteDir
+        ) {
             val result = runInterruptible(Dispatchers.IO) {
-                sshConnectionPool.probe(settings.toConnectionConfig())
+                val config = if (resolveRemoteDir) settings.copy(remoteDir = "/") else settings
+                sshConnectionPool.probe(config.toConnectionConfig())
             }
             settings = settings.copy(
+                remoteDir = settings.remoteDir.resolveRemoteDir(result.homeDir),
                 hostKey = settings.hostKey ?: result.hostKey,
                 jumpHost = jump?.copy(hostKey = jump.hostKey ?: result.jumpHostKey),
             )
             dao.upsert(workspace.copy(sshConfig = JsonInstant.encodeToString(settings)))
         }
         return SshWorkspaceBackend(sshConnectionPool, workspace.id, settings.toConnectionConfig())
+    }
+
+    private fun String.resolveRemoteDir(homeDir: String): String {
+        val path = trim()
+        if (path.startsWith("/")) return path
+        require(homeDir.startsWith("/")) { "无法确定 SSH 用户的主目录" }
+        return when (path) {
+            "", "~" -> homeDir
+            else -> "${homeDir.trimEnd('/')}/$path"
+        }
     }
 
     /** 打开 SSH 工作区的交互式 shell, 阻塞到连接和 shell 都建立好, 不能在主线程调用 */
