@@ -1945,7 +1945,7 @@
   <string name="workspace_ssh_editor_remote_dir_desc">The AI reads and writes files and runs commands here by default. Leave empty to use the home directory of the remote user after testing the connection</string>
   <string name="workspace_ssh_editor_security">Security</string>
   <string name="workspace_ssh_editor_host_key">Host key</string>
-  <string name="workspace_ssh_editor_host_key_unconfirmed">Not confirmed yet. You will be asked to verify the server fingerprint when testing the connection or saving</string>
+  <string name="workspace_ssh_editor_host_key_unconfirmed">The first connection automatically records the fingerprint. Later fingerprint changes are rejected.</string>
   <string name="workspace_ssh_editor_connect_failed">Connection failed</string>
   <string name="workspace_ssh_editor_error">Something went wrong</string>
   <string name="workspace_ssh_editor_save_anyway_message">%1$s\n\nSave anyway? You can test the connection again from the workspace details later.</string>

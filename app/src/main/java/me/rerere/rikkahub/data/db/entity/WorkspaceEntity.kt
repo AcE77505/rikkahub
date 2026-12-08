@@ -4,9 +4,12 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import me.rerere.rikkahub.data.model.SshWorkspaceSettings
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.workspace.SshTarget
 import me.rerere.workspace.Workspace
+import me.rerere.workspace.WorkspaceCapabilities
+import me.rerere.workspace.WorkspaceType
 
 @Entity(
     tableName = "workspaces",
@@ -58,6 +61,8 @@ data class WorkspaceEntity(
     // 远程工作目录；为空时用登录用户的 home
     @ColumnInfo("ssh_root")
     val sshRoot: String? = null,
+    @ColumnInfo("ssh_config")
+    val sshConfig: String? = null,
 ) {
     val isSsh: Boolean get() = type == TYPE_SSH
     val isLinux: Boolean get() = type == TYPE_LINUX
@@ -70,14 +75,16 @@ data class WorkspaceEntity(
     /** 组装 SSH 连接目标；非 SSH 工作区或未填全时返回 null */
     fun sshTarget(): SshTarget? {
         if (!isSsh) return null
-        val host = sshHost?.trim().orEmpty()
-        val username = sshUsername?.trim().orEmpty()
+        val settings = sshSettings()
+        val host = (settings?.host ?: sshHost)?.trim().orEmpty()
+        val username = (settings?.username ?: sshUsername)?.trim().orEmpty()
         if (host.isEmpty() || username.isEmpty()) return null
         return SshTarget(
             host = host,
-            port = sshPort,
+            port = settings?.port ?: sshPort,
             username = username,
-            remoteRoot = sshRoot?.trim()?.takeIf { it.isNotEmpty() } ?: SshTarget.DEFAULT_REMOTE_ROOT,
+            remoteRoot = (settings?.remoteDir ?: sshRoot)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: SshTarget.DEFAULT_REMOTE_ROOT,
         )
     }
 
@@ -88,14 +95,26 @@ data class WorkspaceEntity(
      */
     fun sshCommandTarget(): SshTarget? {
         if (!isSsh) return null
-        val host = sshHost?.trim().orEmpty()
+        val settings = sshSettings()
+        val host = (settings?.host ?: sshHost)?.trim().orEmpty()
         if (host.isEmpty()) return null
         return SshTarget(
             host = host,
-            port = sshPort,
-            username = sshUsername?.trim().orEmpty(),
-            remoteRoot = sshRoot?.trim()?.takeIf { it.isNotEmpty() } ?: SshTarget.DEFAULT_REMOTE_ROOT,
+            port = settings?.port ?: sshPort,
+            username = (settings?.username ?: sshUsername)?.trim().orEmpty(),
+            remoteRoot = (settings?.remoteDir ?: sshRoot)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: SshTarget.DEFAULT_REMOTE_ROOT,
         )
+    }
+
+    fun sshSettings(): SshWorkspaceSettings? = sshConfig?.let {
+        runCatching { JsonInstant.decodeFromString<SshWorkspaceSettings>(it) }.getOrNull()
+    }
+
+    fun capabilities(): WorkspaceCapabilities = when (type) {
+        TYPE_LINUX -> WorkspaceType.LOCAL.capabilities
+        TYPE_SSH -> WorkspaceType.SSH.capabilities
+        else -> WorkspaceType.HOST.capabilities
     }
 
     fun toolApprovalOverrides(): Map<String, Boolean> = runCatching {

@@ -110,11 +110,8 @@ import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
-import me.rerere.workspace.SshEnvironment
-import me.rerere.workspace.SshTarget
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.components.ui.ItemAction
 import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
@@ -218,7 +215,7 @@ fun WorkspaceDetailPage(id: String) {
                     IconButton(onClick = { vm.refresh() }) {
                         Icon(HugeIcons.Refresh01, contentDescription = null)
                     }
-                    // 本地和 SSH 工作区都支持终端：SSH 的终端进程直接是 ssh -tt
+                    // 本地与 SSH 工作区都支持交互式终端；SSH 使用 JSch PTY 通道
                     IconButton(onClick = { navController.navigate(Screen.WorkspaceTerminal(id)) }) {
                         Icon(HugeIcons.ComputerTerminal01, contentDescription = null)
                     }
@@ -252,13 +249,8 @@ fun WorkspaceDetailPage(id: String) {
                         state = state,
                         onDirectoryChange = vm::setDirectory,
                         onToolchainChange = vm::setToolchainEnabled,
-                        onSshConfigChange = vm::setSshConfig,
                         onWorkspaceType = vm::setWorkspaceType,
                         onInstallRootfs = vm::installRootfs,
-                        onTestSsh = vm::testSshConnection,
-                        onSetupCommand = vm::sshSetupCommand,
-                        onReconnectCommand = vm::sshReconnectCommand,
-                        onImportKeyCommand = vm::sshImportKeyCommand,
                         onOpenTerminalHome = {
                             navController.navigate(Screen.SettingTerminalDirectory(id))
                         },
@@ -395,13 +387,8 @@ private fun WorkspaceBasicPage(
     state: WorkspaceDetailState,
     onDirectoryChange: (String) -> Unit,
     onToolchainChange: (Boolean) -> Unit,
-    onSshConfigChange: (String, String?, Int, String?, String?) -> Unit,
     onWorkspaceType: (String) -> Unit,
     onInstallRootfs: (String) -> Unit,
-    onTestSsh: () -> Unit,
-    onSetupCommand: suspend (SshEnvironment) -> Result<String>,
-    onReconnectCommand: suspend (SshEnvironment) -> Result<String>,
-    onImportKeyCommand: suspend () -> Result<String>,
     onOpenTerminalHome: () -> Unit,
     onOpenTerminal: () -> Unit,
 ) {
@@ -413,18 +400,6 @@ private fun WorkspaceBasicPage(
     val trimmedDirectory = directoryDraft.trim()
     val directoryChanged = trimmedDirectory != workspace?.directory.orEmpty()
 
-    var sshHostDraft by remember(workspace?.id, workspace?.sshHost) {
-        mutableStateOf(workspace?.sshHost.orEmpty())
-    }
-    var sshPortDraft by remember(workspace?.id, workspace?.sshPort) {
-        mutableStateOf((workspace?.sshPort ?: SshTarget.DEFAULT_PORT).toString())
-    }
-    var sshUsernameDraft by remember(workspace?.id, workspace?.sshUsername) {
-        mutableStateOf(workspace?.sshUsername.orEmpty())
-    }
-    var sshRootDraft by remember(workspace?.id, workspace?.sshRoot) {
-        mutableStateOf(workspace?.sshRoot.orEmpty())
-    }
     var showRootfsDialog by rememberSaveable(workspace?.id) { mutableStateOf(false) }
     var rootfsUrl by rememberSaveable(workspace?.id) {
         mutableStateOf(
@@ -432,37 +407,6 @@ private fun WorkspaceBasicPage(
                 .getOrDefault(""),
         )
     }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-
-    fun copyCommand(action: suspend () -> Result<String>) {
-        scope.launch {
-            action()
-                .onSuccess {
-                    context.writeClipboardText(it)
-                    Toast.makeText(
-                        context,
-                        R.string.workspace_detail_ssh_copied,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-                .onFailure {
-                    Toast.makeText(
-                        context,
-                        it.message ?: context.getString(R.string.workspace_detail_ssh_copy_failed),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-        }
-    }
-    fun saveSsh() = onSshConfigChange(
-        WorkspaceEntity.TYPE_SSH,
-        sshHostDraft.trim().ifBlank { null },
-        sshPortDraft.trim().toIntOrNull() ?: SshTarget.DEFAULT_PORT,
-        sshUsernameDraft.trim().ifBlank { null },
-        sshRootDraft.trim().ifBlank { null },
-    )
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -558,8 +502,7 @@ private fun WorkspaceBasicPage(
                                 OutlinedButton(
                                     onClick = {
                                         if (type == WorkspaceEntity.TYPE_SSH) {
-                                            if (sshHostDraft.isBlank()) sshHostDraft = "127.0.0.1"
-                                            saveSsh()
+                                            workspace?.id?.let { navController.navigate(Screen.WorkspaceSshEditor(it)) }
                                         } else {
                                             onWorkspaceType(type)
                                         }
@@ -584,111 +527,17 @@ private fun WorkspaceBasicPage(
                         leadingContent = { CardGroupIcon(HugeIcons.FolderCode) },
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = sshHostDraft,
-                                onValueChange = { sshHostDraft = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.workspace_detail_ssh_host)) },
-                            )
-                            OutlinedTextField(
-                                value = sshPortDraft,
-                                onValueChange = { sshPortDraft = it.filter(Char::isDigit) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.workspace_detail_ssh_port)) },
-                            )
-                            OutlinedTextField(
-                                value = sshUsernameDraft,
-                                onValueChange = { sshUsernameDraft = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.workspace_detail_ssh_username)) },
-                            )
-                            OutlinedTextField(
-                                value = sshRootDraft,
-                                onValueChange = { sshRootDraft = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.workspace_detail_ssh_root)) },
-                                placeholder = { Text("~") },
-                            )
-                            Button(onClick = { saveSsh() }, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.common_save))
-                            }
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_test)) },
-                        supportingContent = { state.sshTestResult?.let { Text(it) } },
-                        leadingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
-                    ) {
-                        Button(onClick = onTestSsh, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.workspace_detail_ssh_test))
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_setup)) },
-                        supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_hint)) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Tag01) },
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(R.string.workspace_detail_ssh_environment_question),
+                                text = workspace.sshTarget()?.endpoint
+                                    ?: stringResource(R.string.workspace_detail_ssh_incomplete),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(
-                                    onClick = { copyCommand { onSetupCommand(SshEnvironment.TERMUX) } },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(stringResource(R.string.workspace_detail_ssh_setup_termux))
-                                }
-                                OutlinedButton(
-                                    onClick = { copyCommand { onSetupCommand(SshEnvironment.LINUX) } },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(stringResource(R.string.workspace_detail_ssh_setup_linux))
-                                }
-                            }
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_reconnect)) },
-                        supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_reconnect_hint)) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Refresh01) },
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
                             Button(
-                                onClick = { copyCommand { onReconnectCommand(SshEnvironment.TERMUX) } },
-                                modifier = Modifier.weight(1f),
+                                onClick = { navController.navigate(Screen.WorkspaceSshEditor(workspace.id)) },
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(R.string.workspace_detail_ssh_reconnect_termux))
+                                Text(stringResource(R.string.workspace_ssh_editor_title_edit))
                             }
-                            OutlinedButton(
-                                onClick = { copyCommand { onReconnectCommand(SshEnvironment.LINUX) } },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.workspace_detail_ssh_reconnect_linux))
-                            }
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.workspace_detail_ssh_import_key)) },
-                        supportingContent = { Text(stringResource(R.string.workspace_detail_ssh_import_key_hint)) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Key01) },
-                    ) {
-                        Button(
-                            onClick = { copyCommand { onImportKeyCommand() } },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.workspace_detail_ssh_import_key_action))
                         }
                     }
                 }

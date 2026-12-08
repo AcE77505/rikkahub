@@ -109,6 +109,7 @@ import me.rerere.rikkahub.ui.pages.extensions.workspace.TerminalDirectoryPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceFileEditorPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.SshKeyPage
+import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorPage
 import me.rerere.rikkahub.ui.pages.favorite.FavoritePage
 import me.rerere.rikkahub.ui.pages.history.HistoryPage
 import me.rerere.rikkahub.ui.pages.imggen.ImageGenPage
@@ -697,6 +698,10 @@ class RouteActivity : ComponentActivity() {
                                 SshKeyPage()
                             }
 
+                            entry<Screen.WorkspaceSshEditor> { key ->
+                                WorkspaceSshEditorPage(key.id)
+                            }
+
                             entry<Screen.WorkspaceDetail> { key ->
                                 WorkspaceDetailPage(key.id)
                             }
@@ -976,6 +981,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SshKey : Screen
+
+    @Serializable
+    data class WorkspaceSshEditor(val id: String?) : Screen
 
     @Serializable
     data class WorkspaceDetail(val id: String) : Screen

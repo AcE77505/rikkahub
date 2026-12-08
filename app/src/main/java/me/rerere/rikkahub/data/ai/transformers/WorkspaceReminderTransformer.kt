@@ -302,18 +302,18 @@ private fun workspacePromptValues(
     WorkspacePromptPlaceholders.CWD_LINE to buildCwdLine(cwd),
 )
 
-/** 远程工作区的环境说明：命令在远端 Linux 上跑，可用工具取决于那台机器 */
+/** 远程工作区的环境说明：命令在远端主机上跑，可用工具取决于那台机器 */
 private fun buildRemoteShellEnv(target: SshTarget): String = buildString {
     appendLine(
         "- Files and commands live on a remote host reached over SSH (`${target.endpoint}`), " +
             "with `${target.remoteRoot}` as the remote working directory."
     )
     appendLine(
-        "- The remote side is a real Linux shell. Use whatever it provides " +
-            "(python, node, java, package managers) when available."
+        "- The remote side may be Linux/macOS or Windows (OpenSSH). Use whatever it provides " +
+            "(python, node, java, package managers) when available, and match the platform's shell syntax."
     )
     append(
-        "- `${SSH_TOOL_PREFIX}shell` runs commands with the remote login shell; " +
+        "- `${SSH_TOOL_PREFIX}shell` runs commands with the remote shell; " +
             "relative paths resolve against the remote working directory."
     )
 }

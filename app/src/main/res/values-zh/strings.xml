@@ -1987,7 +1987,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_ssh_editor_remote_dir_desc">AI 默认在这里读写文件和执行命令。留空则测试连接后使用远程用户的主目录</string>
   <string name="workspace_ssh_editor_security">安全</string>
   <string name="workspace_ssh_editor_host_key">主机密钥</string>
-  <string name="workspace_ssh_editor_host_key_unconfirmed">尚未确认，测试连接或保存时会请你核对服务器指纹</string>
+  <string name="workspace_ssh_editor_host_key_unconfirmed">首次连接时自动记录指纹；之后指纹变化会拒绝连接。</string>
   <string name="workspace_ssh_editor_connect_failed">连接失败</string>
   <string name="workspace_ssh_editor_error">出错了</string>
   <string name="workspace_ssh_editor_save_anyway_message">%1$s\n\n仍要保存吗？之后可以在工作区详情里重新测试连接。</string>

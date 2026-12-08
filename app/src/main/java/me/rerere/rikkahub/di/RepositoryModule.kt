@@ -21,6 +21,7 @@ import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.SshRunner
 import me.rerere.workspace.ToolchainManager
 import me.rerere.workspace.WorkspaceManager
+import me.rerere.workspace.ssh.SshConnectionPool
 import org.koin.dsl.module
 import java.io.File
 
@@ -123,6 +124,7 @@ val repositoryModule = module {
             settingsStore = get(),
             sandboxRoot = File(context.filesDir, SANDBOX_DIR),
             sshRunner = get(),
+            sshConnectionPool = get(),
             bundledExecutables = get(),
             rootfsInstaller = get(),
         )
@@ -137,6 +139,8 @@ val repositoryModule = module {
             assets = context.assets,
         )
     }
+
+    single { SshConnectionPool() }
 
     single {
         FilesManager(get(), get(), get())
