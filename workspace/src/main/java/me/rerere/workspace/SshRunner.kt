@@ -308,15 +308,28 @@ class SshRunner(
         )
     }
 
-    /** 测试连接；成功时返回远端用户名与 home，便于界面上确认连对了机器 */
+    /**
+     * 测试连接；成功时返回远端用户名与 home，便于界面上确认连对了机器。
+     *
+     * 先按 POSIX 发命令；失败时再用 Windows 的 cmd 语法试一次——远端可能是
+     * OpenSSH for Windows，那个环境里没有 printf/sh。
+     */
     fun testConnection(target: SshTarget): Result<String> = runCatching {
         require(target.isConfigured) { "请先填写主机与用户名" }
         ensureKeyPair()
-        val result = run(target, "printf '%s\\n%s\\n' \"\$(whoami)\" \"\$HOME\"", overtimeMillis = 20_000L)
-        require(result.exitCode == 0) {
-            result.stderr.ifBlank { result.stdout }.ifBlank { "连接失败（exit ${result.exitCode}）" }
+        val posix = run(target, "printf '%s\\n%s\\n' \"\$(whoami)\" \"\$HOME\"", overtimeMillis = 20_000L)
+        if (posix.exitCode == 0) {
+            return@runCatching posix.stdout.trim()
         }
-        result.stdout.trim()
+        val windows = run(target, "cmd /c \"echo %USERNAME% & echo %USERPROFILE%\"", overtimeMillis = 20_000L)
+        if (windows.exitCode == 0) {
+            return@runCatching windows.stdout.trim()
+        }
+        error(
+            (posix.stderr.ifBlank { posix.stdout })
+                .ifBlank { windows.stderr.ifBlank { windows.stdout } }
+                .ifBlank { "连接失败（exit ${posix.exitCode}）" },
+        )
     }
 
     // ---- 执行 ----

@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.charset.Charset
 
 interface WorkspaceShellRunner {
     fun execute(context: WorkspaceShellContext): WorkspaceCommandResult
@@ -310,47 +311,36 @@ private class StreamWriter(
  * 让模型可以用 head / tail / grep 读回完整输出；没有溢出文件时（stderr）仍然丢弃。
  */
 private class StreamCollector(
-    stream: InputStream,
+    private val stream: InputStream,
     private val maxChars: Int = MAX_OUTPUT_CHARS,
     private val overflowFile: File? = null,
 ) {
-    private val builder = StringBuilder()
-    private var overflowWriter: java.io.Writer? = null
+    // 先按字节收集: 远端输出可能是 UTF-8, 也可能是 Windows 中文控制台的 GBK,
+    // 必须拿到原始字节才能判断编码, 直接 bufferedReader() 会按 UTF-8 误解码成乱码。
+    // 捕获上限取字符上限的 4 倍（UTF-8 单字符最多 4 字节）, 防止疯狂输出撑爆内存。
+    private val captured = java.io.ByteArrayOutputStream()
+    private val maxCaptureBytes = maxChars * 4
+    private var resolved: String? = null
 
-    @Volatile
     var truncated = false
         private set
 
     private val thread = Thread {
         try {
-            stream.bufferedReader().use { reader ->
-                val buffer = CharArray(4096)
-                while (true) {
-                    val read = reader.read(buffer)
-                    if (read < 0) break
-                    // 超出上限后继续读到 EOF，否则管道写满会阻塞子进程导致其无法退出
-                    synchronized(builder) {
-                        val remaining = maxChars - builder.length
-                        if (remaining > 0) {
-                            builder.append(buffer, 0, minOf(read, remaining))
-                        }
-                        if (read > remaining) {
-                            truncated = true
-                            val overflowStart = (remaining.coerceAtLeast(0))
-                            appendOverflow(buffer, overflowStart, read)
-                        }
-                    }
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                // 超出上限后继续读到 EOF，否则管道写满会阻塞子进程导致其无法退出
+                synchronized(this) {
+                    val room = maxCaptureBytes - captured.size()
+                    if (room > 0) captured.write(buffer, 0, minOf(read, room))
+                    if (read > room) truncated = true
                 }
             }
         } catch (_: IOException) {
             // 进程被强杀（超时/取消）时流会被关闭，阻塞中的 read 会抛 InterruptedIOException 等，
             // 保留已读取的内容即可；不能让异常逃逸，否则会触发线程默认异常处理导致应用崩溃
-        } finally {
-            synchronized(builder) {
-                runCatching { overflowWriter?.flush() }
-                runCatching { overflowWriter?.close() }
-                overflowWriter = null
-            }
         }
     }.apply {
         // 设为 daemon: 即使残留 fd 导致 read() 永久阻塞, 也不会阻止 JVM 退出
@@ -358,22 +348,53 @@ private class StreamCollector(
         start()
     }
 
-    private fun appendOverflow(buffer: CharArray, start: Int, end: Int) {
-        val target = overflowFile ?: return
-        if (start >= end) return
-        runCatching {
-            val writer = overflowWriter ?: run {
-                target.parentFile?.mkdirs()
-                java.io.OutputStreamWriter(target.outputStream(), Charsets.UTF_8).also { overflowWriter = it }
+    fun join(millis: Long) = thread.join(millis)
+
+    fun text(): String = synchronized(this) {
+        resolved ?: run {
+            val decoded = decodeOutput(captured.toByteArray())
+            val text = if (decoded.length <= maxChars) {
+                decoded
+            } else {
+                truncated = true
+                writeOverflow(decoded.substring(maxChars))
+                decoded.substring(0, maxChars)
             }
-            writer.write(buffer, start, end - start)
+            text.also { resolved = it }
         }
     }
 
-    fun join(millis: Long) = thread.join(millis)
-
-    fun text(): String = synchronized(builder) { builder.toString() }
-
     fun overflowPath(): String? =
         if (truncated && overflowFile != null && overflowFile.isFile) overflowFile.absolutePath else null
+
+    private fun writeOverflow(rest: String) {
+        val target = overflowFile ?: return
+        runCatching {
+            target.parentFile?.mkdirs()
+            java.io.OutputStreamWriter(target.outputStream(), Charsets.UTF_8).use { it.write(rest) }
+        }
+    }
+}
+
+/**
+ * 解码子进程输出。
+ *
+ * 优先按 UTF-8 严格解码；不是合法 UTF-8 时退到 GBK——中文 Windows 的
+ * cmd.exe / 系统报错用 OEM 代码页（936）输出，按 UTF-8 解就是满屏乱码。
+ * 两者都失败时用 UTF-8 宽松解码，保证一定能拿到字符串。
+ */
+internal fun decodeOutput(raw: ByteArray): String {
+    if (raw.isEmpty()) return ""
+    val strict = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    runCatching {
+        return strict.decode(java.nio.ByteBuffer.wrap(raw)).toString()
+    }
+    runCatching {
+        return Charset.forName("GBK").newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+            .decode(java.nio.ByteBuffer.wrap(raw)).toString()
+    }
+    return String(raw, Charsets.UTF_8)
 }

@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.charset.Charset
 import java.nio.file.Files
 
 class ExampleUnitTest {
@@ -246,8 +247,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun unlimitedOvertimeNeverNotifies() {
-        assumePosix()
+    fun unlimitedOvertimeNeverNotifies() {        assumePosix()
         val baseDir = Files.createTempDirectory("workspace-unlimited-test").toFile()
         val manager = WorkspaceManager(baseDir)
         val root = "test-workspace"
@@ -263,5 +263,30 @@ class ExampleUnitTest {
 
         assertFalse(notified)
         assertEquals("ok", result.stdout)
+    }
+
+    /** UTF-8 输出原样解码 */
+    @Test
+    fun decodeOutputKeepsUtf8Text() {
+        assertEquals("中文输出", decodeOutput("中文输出".toByteArray(Charsets.UTF_8)))
+    }
+
+    /**
+     * 中文 Windows 的 cmd.exe 报错是 GBK；按 UTF-8 硬解会变成乱码，
+     * 这里必须退回到 GBK 还原出可读文字。
+     */
+    @Test
+    fun decodeOutputFallsBackToGbk() {
+        val gbkBytes = "'printf' 不是内部或外部命令，也不是可运行的程序或批处理文件。"
+            .toByteArray(Charset.forName("GBK"))
+        assertEquals(
+            "'printf' 不是内部或外部命令，也不是可运行的程序或批处理文件。",
+            decodeOutput(gbkBytes),
+        )
+    }
+
+    @Test
+    fun decodeOutputHandlesEmptyInput() {
+        assertEquals("", decodeOutput(ByteArray(0)))
     }
 }
