@@ -26,11 +26,15 @@ internal fun isRetryableFailure(error: Throwable): Boolean {
     if (message.isBlank()) return false
     if (RETRYABLE_STATUS.containsMatchIn(message)) return true
     val lower = message.lowercase()
+    // 流式请求的错误体经 parseErrorDetail() 解析后只剩文案，502 的数字会丢，这里按措辞兜底
     return "rate limit" in lower ||
         "too many requests" in lower ||
         "overloaded" in lower ||
         "service unavailable" in lower ||
-        "temporarily unavailable" in lower
+        "temporarily unavailable" in lower ||
+        "bad gateway" in lower ||
+        "gateway time-out" in lower ||
+        "gateway timeout" in lower
 }
 
 /**

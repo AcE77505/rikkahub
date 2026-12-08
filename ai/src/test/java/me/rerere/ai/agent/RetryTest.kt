@@ -63,6 +63,30 @@ class RetryTest {
     }
 
     @Test
+    fun `service errors from gateway are retried`() = runTest {
+        // 流式错误体经 parseErrorDetail() 解析后只剩文案，数字状态码会丢，靠措辞兜底
+        val messages = listOf(
+            "Bad Gateway",
+            "502 Bad Gateway",
+            "Gateway Timeout",
+            "504 Gateway Time-out",
+            "Service Unavailable",
+        )
+        for (message in messages) {
+            var calls = 0
+            val result = runCatching {
+                withRetry(RetryPolicy(maxRetries = 2, initialDelay = Duration.ZERO)) {
+                    calls++
+                    if (calls == 1) throw IllegalStateException(message)
+                    "ok"
+                }
+            }
+            assertEquals("应重试: $message", "ok", result.getOrNull())
+            assertEquals(2, calls)
+        }
+    }
+
+    @Test
     fun `io failure caused by cancellation is not retried`() = runTest {
         var calls = 0
 
