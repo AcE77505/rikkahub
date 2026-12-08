@@ -11,6 +11,17 @@ data class Workspace(
 )
 
 enum class WorkspaceType(val capabilities: WorkspaceCapabilities) {
+    /** Android 原生环境, 不经过 PRoot */
+    HOST(
+        WorkspaceCapabilities(
+            rootfs = false,
+            terminal = true,
+            localFiles = true,
+            fileWriteTools = true,
+            backgroundShell = true,
+        )
+    ),
+
     /** 本机 PRoot Rootfs */
     LOCAL(
         WorkspaceCapabilities(
@@ -28,7 +39,7 @@ enum class WorkspaceType(val capabilities: WorkspaceCapabilities) {
             rootfs = false,
             terminal = true,
             localFiles = false,
-            fileWriteTools = false,
+            fileWriteTools = true,
             backgroundShell = false,
         )
     ),
@@ -42,11 +53,7 @@ data class WorkspaceCapabilities(
     val terminal: Boolean,
     /** 文件在本机; 否则每次访问都要走网络, 也没法交给系统文件选择器 */
     val localFiles: Boolean,
-    /**
-     * AI 可以用写文件、编辑文件工具直接写入; 否则只能经 shell 修改文件。
-     * SFTP 覆盖写入时服务器打开文件就会清空原内容, 写到一半被取消或断线会留下残缺的文件;
-     * shell 命令连同要写的内容一起发到远程, 在那边本地写入, 写入过程不经过网络。
-     */
+    /** AI 可以用写文件、编辑文件工具直接写入; SSH 后端使用同目录临时文件与原子重命名。 */
     val fileWriteTools: Boolean,
     /** shell 命令可以在后台运行, 由 AI 之后读取输出或终止 */
     val backgroundShell: Boolean,

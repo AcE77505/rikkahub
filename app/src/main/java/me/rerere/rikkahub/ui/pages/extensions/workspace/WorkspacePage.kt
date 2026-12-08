@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowRight01
+import me.rerere.hugeicons.stroke.CloudServer
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.FolderCode
 import me.rerere.hugeicons.stroke.PencilEdit01
@@ -168,6 +169,13 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
         ) {
             item {
                 CardGroup {
+                    item(
+                        onClick = { navController.navigate(Screen.WorkspaceSshEditor(null)) },
+                        headlineContent = { Text(stringResource(R.string.workspace_ssh_editor_title_new)) },
+                        supportingContent = { Text(stringResource(R.string.workspace_ssh_editor_connection)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.CloudServer) },
+                        trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
+                    )
                     item(
                         onClick = { navController.navigate(Screen.SshKey) },
                         headlineContent = { Text(stringResource(R.string.ssh_key_page_title)) },

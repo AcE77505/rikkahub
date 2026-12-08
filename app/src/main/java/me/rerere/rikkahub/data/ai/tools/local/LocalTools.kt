@@ -17,7 +17,6 @@ import me.rerere.rikkahub.phoneuse.isFloatingChatWindowOn
 import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.tts.provider.TTSManager
-import me.rerere.workspace.SshRunner
 import kotlin.uuid.Uuid
 
 class LocalTools(
@@ -27,7 +26,6 @@ class LocalTools(
     private val settingsStore: SettingsStore,
     private val memoryRepository: MemoryRepository,
     private val workspaceRepository: WorkspaceRepository,
-    private val sshRunner: SshRunner,
     private val backgroundShellManager: BackgroundShellManager,
     private val phoneUseManager: PhoneUseManager,
     private val filesManager: FilesManager,
@@ -218,7 +216,6 @@ class LocalTools(
                             overtimeSeconds = settings.shellOvertimeSeconds,
                             autoStopOnOvertime = settings.shellAutoStopOnOvertime,
                             enabledTools = enabledTools,
-                            sshRunner = sshRunner,
                             sshTarget = target,
                             toolPrefix = SSH_TOOL_PREFIX,
                         ),

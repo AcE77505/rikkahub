@@ -12,6 +12,11 @@ import me.rerere.rikkahub.data.datastore.DEFAULT_SHELL_OVERTIME_SECONDS
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
+import me.rerere.rikkahub.data.model.SshJumpHostDraft
+import me.rerere.rikkahub.data.model.SshJumpHostSettings
+import me.rerere.rikkahub.data.model.SshWorkspaceDraft
+import me.rerere.rikkahub.data.model.SshWorkspaceSettings
+import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.workspace.BundledExecutables
 import me.rerere.workspace.HostWorkspaceBackend
 import me.rerere.workspace.LocalWorkspaceBackend
@@ -28,6 +33,15 @@ import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceManager
 import me.rerere.workspace.WorkspaceShellStatus
+import me.rerere.workspace.WorkspaceStorageArea
+import me.rerere.workspace.ssh.SshAuthType
+import me.rerere.workspace.ssh.SshConnectionConfig
+import me.rerere.workspace.ssh.SshConnectionPool
+import me.rerere.workspace.ssh.SshJumpHostConfig
+import me.rerere.workspace.ssh.SshProbeResult
+import me.rerere.workspace.ssh.SshShell
+import me.rerere.workspace.ssh.SshWorkspaceBackend
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -48,6 +62,7 @@ class WorkspaceRepository(
     private val sandboxRoot: File,
     /** SSH 工作区的远端执行与文件读写 */
     private val sshRunner: SshRunner,
+    private val sshConnectionPool: SshConnectionPool,
     /** 随 APK 打包的内置命令（例如 obscura），安装后位于 nativeLibraryDir */
     private val bundledExecutables: BundledExecutables,
     private val rootfsInstaller: RootfsInstaller,
@@ -223,14 +238,38 @@ class WorkspaceRepository(
                 "已有${label}工作区「${conflict?.name}」开启，请先关闭它再切换类型"
             }
         }
-        dao.setSshConfig(
-            id = id,
-            type = type,
-            host = host?.trim()?.takeIf { it.isNotEmpty() },
-            port = port,
-            username = username?.trim()?.takeIf { it.isNotEmpty() },
-            root = remoteRoot?.trim()?.takeIf { it.isNotEmpty() },
-            updatedAt = System.currentTimeMillis(),
+        val normalizedHost = host?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedUsername = username?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedRoot = remoteRoot?.trim()?.takeIf { it.isNotEmpty() } ?: "~"
+        val key = if (
+            type == WorkspaceEntity.TYPE_SSH && normalizedHost != null && normalizedUsername != null
+        ) {
+            current.sshSettings()?.encryptedPrivateKey ?: sshPrivateKeyText()
+        } else {
+            null
+        }
+        val sshSettings = if (type == WorkspaceEntity.TYPE_SSH && normalizedHost != null && normalizedUsername != null) {
+            SshWorkspaceSettings(
+                host = normalizedHost,
+                port = port,
+                username = normalizedUsername,
+                authType = SshAuthType.PRIVATE_KEY,
+                remoteDir = normalizedRoot,
+                encryptedPrivateKey = key,
+            )
+        } else {
+            current.sshSettings()
+        }
+        dao.upsert(
+            current.copy(
+                type = type,
+                sshHost = normalizedHost,
+                sshPort = port,
+                sshUsername = normalizedUsername,
+                sshRoot = normalizedRoot.takeIf { it != "~" },
+                sshConfig = sshSettings?.let { JsonInstant.encodeToString(it) },
+                updatedAt = System.currentTimeMillis(),
+            )
         )
     }
 
@@ -288,8 +327,133 @@ class WorkspaceRepository(
         }
     }
 
-    /** SSH 客户端是否可用（依赖 termex 工具链里的 ssh） */
+    /** JSch 内置于应用, 不依赖本机 SSH 可执行文件 */
     fun isSshAvailable(): Boolean = sshRunner.isAvailable()
+
+    suspend fun probeSsh(id: String?, draft: SshWorkspaceDraft): SshProbeResult {
+        val previous = id?.let { dao.getById(it)?.sshSettings() }
+        val settings = draft.toSshSettings(previous, defaultPrivateKeyFor(draft, previous))
+        return runInterruptible(Dispatchers.IO) {
+            sshConnectionPool.probe(settings.toConnectionConfig())
+        }
+    }
+
+    suspend fun saveSsh(id: String?, draft: SshWorkspaceDraft): WorkspaceEntity {
+        val existing = id?.let { dao.getById(it) ?: error("Workspace not found: $it") }
+        val finalName = draft.name.trim().ifBlank { "Workspace" }
+        require(!isNameTaken(finalName, excludeId = id)) {
+            "工作区名称已存在：$finalName"
+        }
+        val conflict = dao.getAll().firstOrNull {
+            it.id != id && it.declared && it.type == WorkspaceEntity.TYPE_SSH
+        }
+        require(conflict == null || existing?.declared != true) {
+            "已有 SSH 工作区「${conflict?.name}」开启，请先关闭它再切换"
+        }
+        val previous = existing?.sshSettings()
+        val settings = draft.toSshSettings(previous, defaultPrivateKeyFor(draft, previous))
+        val now = System.currentTimeMillis()
+        val workspace = if (existing != null) {
+            existing.copy(
+                name = finalName,
+                type = WorkspaceEntity.TYPE_SSH,
+                sshHost = settings.host,
+                sshPort = settings.port,
+                sshUsername = settings.username,
+                sshRoot = settings.remoteDir,
+                sshConfig = JsonInstant.encodeToString(settings),
+                shellStatus = WorkspaceShellStatus.READY.name,
+                updatedAt = now,
+            )
+        } else {
+            val newId = Uuid.random().toString()
+            WorkspaceEntity(
+                id = newId,
+                name = finalName,
+                root = newId,
+                shellStatus = WorkspaceShellStatus.READY.name,
+                createdAt = now,
+                updatedAt = now,
+                type = WorkspaceEntity.TYPE_SSH,
+                sshHost = settings.host,
+                sshPort = settings.port,
+                sshUsername = settings.username,
+                sshRoot = settings.remoteDir,
+                sshConfig = JsonInstant.encodeToString(settings),
+            )
+        }
+        dao.upsert(workspace)
+        withContext(Dispatchers.IO) { sshConnectionPool.close(workspace.id) }
+        return workspace
+    }
+
+    suspend fun sshSetupCommand(draft: SshWorkspaceDraft, environment: SshEnvironment): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                sshRunner.setupCommand(draft.toSshTarget(), sshRunner.ensureKeyPair(), environment)
+            }
+        }
+
+    suspend fun sshReconnectCommand(draft: SshWorkspaceDraft, environment: SshEnvironment): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching { sshRunner.reconnectCommand(draft.toSshTarget(), environment) }
+        }
+
+    suspend fun sshImportKeyCommand(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching { sshRunner.importKeyCommand(sshRunner.ensureKeyPair()) }
+    }
+
+    private fun sshPrivateKeyText(): String =
+        sshRunner.ensureKeyPair().privateKey.readText().trim()
+
+    private fun defaultPrivateKeyFor(
+        draft: SshWorkspaceDraft,
+        previous: SshWorkspaceSettings?,
+    ): String =
+        if (draft.privateKey.isBlank() && previous?.encryptedPrivateKey.isNullOrBlank()) {
+            sshPrivateKeyText()
+        } else {
+            ""
+        }
+
+    private fun SshWorkspaceDraft.toSshTarget() = SshTarget(
+        host = host.trim(),
+        port = port,
+        username = username.trim(),
+        remoteRoot = remoteDir.trim().ifEmpty { SshTarget.DEFAULT_REMOTE_ROOT },
+    )
+
+    private fun SshWorkspaceDraft.toSshSettings(
+        previous: SshWorkspaceSettings?,
+        defaultPrivateKey: String,
+    ): SshWorkspaceSettings {
+        val resolvedPrivateKey = privateKey.trim().ifEmpty {
+            previous?.encryptedPrivateKey?.takeIf(String::isNotBlank) ?: defaultPrivateKey
+        }
+        val jump = jumpHost?.let { draft ->
+            val savedJump = previous?.jumpHost
+            SshJumpHostSettings(
+                host = draft.host.trim(),
+                port = draft.port,
+                username = draft.username.trim(),
+                authType = SshAuthType.PRIVATE_KEY,
+                hostKey = draft.hostKey,
+                encryptedPrivateKey = draft.privateKey.trim().ifEmpty {
+                    savedJump?.encryptedPrivateKey?.takeIf(String::isNotBlank) ?: resolvedPrivateKey
+                },
+            )
+        }
+        return SshWorkspaceSettings(
+            host = host.trim(),
+            port = port,
+            username = username.trim(),
+            authType = SshAuthType.PRIVATE_KEY,
+            remoteDir = remoteDir.trim().ifEmpty { "/" },
+            hostKey = hostKey,
+            encryptedPrivateKey = resolvedPrivateKey,
+            jumpHost = jump,
+        )
+    }
 
     /**
      * 首次配置命令：让用户粘到目标终端里执行一次。
@@ -329,9 +493,41 @@ class WorkspaceRepository(
     suspend fun testSshConnection(id: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val target = requireSshTarget(id)
-            sshRunner.testConnection(target).getOrThrow()
+            val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+            val settings = workspace.sshSettings() ?: error("SSH 配置不存在")
+            val result = sshConnectionPool.probe(settings.toConnectionConfig())
+            val pinned = settings.copy(
+                hostKey = settings.hostKey ?: result.hostKey,
+                jumpHost = settings.jumpHost?.copy(
+                    hostKey = settings.jumpHost.hostKey ?: result.jumpHostKey,
+                ),
+            )
+            if (pinned != settings) {
+                dao.upsert(workspace.copy(sshConfig = JsonInstant.encodeToString(pinned)))
+            }
+            "${target.username}\n${result.homeDir}"
         }
     }
+
+    private fun SshWorkspaceSettings.toConnectionConfig() = SshConnectionConfig(
+        host = host,
+        port = port,
+        username = username,
+        authType = SshAuthType.PRIVATE_KEY,
+        privateKey = encryptedPrivateKey,
+        remoteDir = remoteDir,
+        hostKey = hostKey,
+        jumpHost = jumpHost?.let {
+            SshJumpHostConfig(
+                host = it.host,
+                port = it.port,
+                username = it.username,
+                authType = SshAuthType.PRIVATE_KEY,
+                privateKey = it.encryptedPrivateKey,
+                hostKey = it.hostKey,
+            )
+        },
+    )
 
     private suspend fun requireSshTarget(id: String): SshTarget {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
@@ -384,24 +580,26 @@ class WorkspaceRepository(
 
     suspend fun listFiles(id: String, path: String): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
         val workspace = dao.getById(id) ?: return@withContext emptyList()
-        manager.ensureWorkspace(workspace.root, workspace.directory)
-        manager.listFiles(workspace.root, path, workspace.directory)
+        val backend = backend(id)
+        runInterruptible { backend.listFiles(WorkspaceStorageArea.FILES, path) }
     }
 
     suspend fun readText(id: String, path: String): String = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        manager.ensureWorkspace(workspace.root, workspace.directory)
-        manager.readText(workspace.root, path, workspace.directory)
+        val backend = backend(id)
+        runInterruptible { backend.readText(path) }
     }
 
     suspend fun readBytes(id: String, path: String): ByteArray = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        manager.ensureWorkspace(workspace.root, workspace.directory)
-        val file = manager.resolveFile(workspace.root, path, workspace.directory)
-        require(file.length() <= MAX_READ_BYTES) {
-            "File is too large to read: $path (${file.length() / 1024 / 1024}MB, max ${MAX_READ_BYTES / 1024 / 1024}MB). Use shell commands like head, tail, or grep to read parts of it."
+        val backend = backend(id)
+        runInterruptible {
+            val size = backend.fileSize(WorkspaceStorageArea.FILES, path)
+            require(size <= MAX_READ_BYTES) {
+                "File is too large to read: $path (${size / 1024 / 1024}MB, max ${MAX_READ_BYTES / 1024 / 1024}MB). Use shell commands like head, tail, or grep to read parts of it."
+            }
+            ByteArrayOutputStream().also {
+                backend.exportFile(WorkspaceStorageArea.FILES, path, it)
+            }.toByteArray()
         }
-        file.readBytes()
     }
 
     suspend fun writeText(
@@ -410,9 +608,8 @@ class WorkspaceRepository(
         text: String,
         overwrite: Boolean,
     ): WorkspaceFileEntry = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        manager.ensureWorkspace(workspace.root, workspace.directory)
-        manager.writeText(workspace.root, path, text, workspace.directory, overwrite)
+        val backend = backend(id)
+        runInterruptible { backend.writeText(path, text, overwrite) }
     }
 
     suspend fun importFile(
@@ -421,18 +618,20 @@ class WorkspaceRepository(
         fileName: String,
         inputStream: InputStream,
     ): WorkspaceFileEntry = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        manager.ensureWorkspace(workspace.root, workspace.directory)
-        manager.importFile(workspace.root, destinationPath, fileName, inputStream, workspace.directory)
+        val backend = backend(id)
+        runInterruptible {
+            backend.importFile(WorkspaceStorageArea.FILES, destinationPath, fileName, inputStream)
+        }
     }
 
     suspend fun fileSize(id: String, path: String): Long = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        manager.fileSize(workspace.root, path, workspace.directory)
+        val backend = backend(id)
+        runInterruptible { backend.fileSize(WorkspaceStorageArea.FILES, path) }
     }
 
     suspend fun resolveFile(id: String, path: String): File = withContext(Dispatchers.IO) {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh) { "SSH files do not have a local path" }
         manager.ensureWorkspace(workspace.root, workspace.directory)
         manager.resolveFile(workspace.root, path, workspace.directory)
     }
@@ -442,14 +641,15 @@ class WorkspaceRepository(
         path: String,
         outputStream: OutputStream,
     ) = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        manager.exportFile(workspace.root, path, outputStream, workspace.directory)
+        val backend = backend(id)
+        runInterruptible { backend.exportFile(WorkspaceStorageArea.FILES, path, outputStream) }
     }
 
     suspend fun deleteFile(id: String, path: String, recursive: Boolean): Boolean {
         val deleted = withContext(Dispatchers.IO) {
             val workspace = dao.getById(id) ?: return@withContext false
-            manager.deleteFile(workspace.root, path, recursive, workspace.directory)
+            val backend = backend(id)
+            runInterruptible { backend.deleteFile(WorkspaceStorageArea.FILES, path, recursive) }
         }
         return deleted
     }
@@ -478,7 +678,7 @@ class WorkspaceRepository(
 
     suspend fun backend(id: String): me.rerere.workspace.WorkspaceBackend {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        require(!workspace.isSsh) { "SSH workspaces use the remote workspace adapter" }
+        if (workspace.isSsh) return sshBackend(workspace)
         return withContext(Dispatchers.IO) {
             val toolchain = toolchainEnvironment(id)
             if (workspace.isLinux) {
@@ -489,6 +689,27 @@ class WorkspaceRepository(
             }
         }
     }
+
+    private suspend fun sshBackend(workspace: WorkspaceEntity): SshWorkspaceBackend {
+        var settings = workspace.sshSettings() ?: error("SSH 配置不存在")
+        val jump = settings.jumpHost
+        if (settings.hostKey == null || jump != null && jump.hostKey == null) {
+            val result = runInterruptible(Dispatchers.IO) {
+                sshConnectionPool.probe(settings.toConnectionConfig())
+            }
+            settings = settings.copy(
+                hostKey = settings.hostKey ?: result.hostKey,
+                jumpHost = jump?.copy(hostKey = jump.hostKey ?: result.jumpHostKey),
+            )
+            dao.upsert(workspace.copy(sshConfig = JsonInstant.encodeToString(settings)))
+        }
+        return SshWorkspaceBackend(sshConnectionPool, workspace.id, settings.toConnectionConfig())
+    }
+
+    /** 打开 SSH 工作区的交互式 shell, 阻塞到连接和 shell 都建立好, 不能在主线程调用 */
+    suspend fun openSshShell(id: String, columns: Int, rows: Int): SshShell =
+        (backend(id) as? SshWorkspaceBackend ?: error("Not an SSH workspace: $id"))
+            .openShell(columns, rows)
 
     suspend fun terminalLaunch(id: String): me.rerere.workspace.WorkspaceTerminalLaunch? {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
@@ -521,17 +742,18 @@ class WorkspaceRepository(
         onOvertime: (() -> Unit)? = null,
     ): WorkspaceCommandResult {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        // SSH 工作区：整条命令发到远端执行，本地不起进程
-        workspace.sshTarget()?.let { target ->
+        if (workspace.isSsh) {
+            val remote = backend(id)
             return runInterruptible(Dispatchers.IO) {
-                sshRunner.run(
-                    target = target,
+                remote.executeCommand(
                     command = command,
                     cwd = cwd,
-                    overtimeMillis = overtimeMillis,
-                    autoStopOnOvertime = autoStopOnOvertime,
+                    timeoutMillis = if (autoStopOnOvertime && overtimeMillis > 0) {
+                        overtimeMillis
+                    } else {
+                        Long.MAX_VALUE / 1_000_000 / 2
+                    },
                     stdin = stdin,
-                    onOvertime = onOvertime,
                 )
             }
         }

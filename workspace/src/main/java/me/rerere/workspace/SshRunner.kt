@@ -2,7 +2,6 @@ package me.rerere.workspace
 
 import android.content.res.AssetManager
 import java.io.File
-import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,12 +29,6 @@ data class SshTarget(
     }
 }
 
-/** 交互式 SSH 终端的启动参数：二进制 + args，由 Termux 的 TerminalSession 直接执行 */
-data class SshTerminalCommand(
-    val binary: String,
-    val args: List<String>,
-)
-
 /** app 自己生成并持有的一对密钥，所有 SSH 工作区共用 */
 data class SshKeyPair(
     val privateKey: File,
@@ -54,20 +47,8 @@ enum class SshEnvironment {
     LINUX,
 }
 
-/** 远程文件的一次 stat 结果 */
-data class SshStat(
-    val isDirectory: Boolean,
-    val sizeBytes: Long,
-)
-
 /**
- * 通过 SSH 在远端执行命令、读写文件。
- *
- * ssh/scp/ssh-keygen 都取自 `bin.mt.termex` 的工具链（[ToolchainManager]），
- * 因此不新增任何打包体积；没装扩展包时这里会直接报错，由上层提示用户安装。
- *
- * 连接是「一次命令一条 ssh 进程」的形式：不维持长连接，也就没有断线重连、
- * 空闲清理这类状态要管。代价是每次调用有几十毫秒的握手开销。
+ * 管理工作区共用的 SSH 密钥，并渲染供用户在目标机执行的初始化命令。
  */
 class SshRunner(
     private val toolchainManager: ToolchainManager,
@@ -81,18 +62,12 @@ class SshRunner(
     private val publicKeyFile: File
         get() = File(sshDir, "$PRIVATE_KEY_NAME.pub")
 
-    private val knownHostsFile: File
-        get() = File(sshDir, "known_hosts")
-
-    /** 取工具链环境；SSH 依赖其中的 ssh / ssh-keygen */
+    /** 取本地密钥管理工具所需的工具链环境 */
     fun environment(): ToolchainEnvironment =
         toolchainManager.resolve() ?: error(TERMEX_REQUIRED_MESSAGE)
 
-    /** 工具链里是否真的能跑 ssh（只查文件存在，不连服务器） */
-    fun isAvailable(): Boolean = runCatching {
-        val env = environment()
-        File(env.binDir, SSH_BINARY).isFile
-    }.getOrDefault(false)
+    /** SSH 连接由应用内的 JSch 提供, 不依赖本机 SSH 可执行文件 */
+    fun isAvailable(): Boolean = true
 
     // ---- 密钥 ----
 
@@ -106,16 +81,14 @@ class SshRunner(
             // 已存在半套文件时先清掉，避免 ssh-keygen 因文件存在而拒绝生成
             privateKeyFile.delete()
             publicKeyFile.delete()
-            val result = exec(
-                command = listOf(
+            val result = execKeyManagement(
+                listOf(
                     keygen.absolutePath,
                     "-t", "ed25519",
                     "-N", "",
                     "-C", KEY_COMMENT,
                     "-f", privateKeyFile.absolutePath,
                 ),
-                env = env,
-                stdin = null,
             )
             require(result.exitCode == 0 && privateKeyFile.isFile) {
                 "生成 SSH 密钥失败：${result.stderr.ifBlank { result.stdout }}"
@@ -164,10 +137,8 @@ class SshRunner(
             temp.setReadable(true, true)
             temp.setWritable(false, false)
             temp.setWritable(true, true)
-            val result = exec(
-                command = listOf(keygen.absolutePath, "-y", "-P", "", "-f", temp.absolutePath),
-                env = env,
-                stdin = null,
+            val result = execKeyManagement(
+                listOf(keygen.absolutePath, "-y", "-P", "", "-f", temp.absolutePath)
             )
             require(result.exitCode == 0) {
                 "私钥无效或带口令（当前只支持免密私钥）：${result.stderr.ifBlank { result.stdout }}"
@@ -267,236 +238,32 @@ class SshRunner(
         manager.open("ssh/$name").bufferedReader().use { it.readText() }.trim()
     }.getOrElse { error("缺少 SSH 命令模板 assets/ssh/$name：${it.message}") }
 
-    // ---- 连接 ----
-
-    /**
-     * 交互式终端命令：把 `ssh -tt` 作为终端进程启动，Termux 的 PTY 直接接到远端 shell。
-     *
-     * 终端环境（PATH / LD_LIBRARY_PATH）由调用方用 [environment] 构造。
-     */
-    fun terminalCommand(target: SshTarget): SshTerminalCommand {
-        require(target.isConfigured) { "请先填写主机与用户名" }
-        val key = ensureKeyPair()
-        val environment = environment()
-        val args = buildList {
-            add("-tt")
-            add("-p")
-            add(target.port.toString())
-            add("-i")
-            add(key.privateKey.absolutePath)
-            // 只用密钥登录，避免终端卡在口令输入
-            add("-o")
-            add("BatchMode=yes")
-            add("-o")
-            add("StrictHostKeyChecking=accept-new")
-            add("-o")
-            add("UserKnownHostsFile=${knownHostsFile.absolutePath}")
-            add("-o")
-            add("ConnectTimeout=10")
-            add("-o")
-            add("LogLevel=ERROR")
-            add("${target.username}@${target.host}")
-            // 远端目录不是 home 时先 cd 再起登录 shell
-            val root = target.remoteRoot.trim()
-            if (root.isNotEmpty() && root != "~") {
-                add("cd ${root.shellQuote()} && exec \"\${SHELL:-sh}\" -l")
-            }
-        }
-        return SshTerminalCommand(
-            binary = File(environment.binDir, SSH_BINARY).absolutePath,
-            args = args,
-        )
-    }
-
-    /** 测试连接；成功时返回远端用户名与 home，便于界面上确认连对了机器 */
-    fun testConnection(target: SshTarget): Result<String> = runCatching {
-        require(target.isConfigured) { "请先填写主机与用户名" }
-        ensureKeyPair()
-        val result = run(target, "printf '%s\\n%s\\n' \"\$(whoami)\" \"\$HOME\"", overtimeMillis = 20_000L)
-        require(result.exitCode == 0) {
-            result.stderr.ifBlank { result.stdout }.ifBlank { "连接失败（exit ${result.exitCode}）" }
-        }
-        result.stdout.trim()
-    }
-
-    // ---- 执行 ----
-
-    /**
-     * 在远端执行一条命令。
-     *
-     * 软超时语义与本地一致：超过阈值默认只通知，`autoStopOnOvertime` 为真时杀掉整条 ssh 进程。
-     */
-    fun run(
-        target: SshTarget,
-        command: String,
-        cwd: String = "",
-        overtimeMillis: Long = WorkspaceShellContext.DEFAULT_OVERTIME_MILLIS,
-        autoStopOnOvertime: Boolean = false,
-        stdin: ByteArray? = null,
-        onOvertime: (() -> Unit)? = null,
-    ): WorkspaceCommandResult {
-        require(target.isConfigured) { "SSH 目标未配置完整" }
-        val key = ensureKeyPair()
-        val env = environment()
-        val remoteCommand = if (cwd.isBlank()) {
-            command
-        } else {
-            // cwd 与文件工具保持同一套语义：相对路径挂在 remoteRoot 下
-            "cd ${resolveRemotePath(target, cwd).shellQuote()} && $command"
-        }
-        val args = buildList {
-            add(File(env.binDir, SSH_BINARY).absolutePath)
-            add("-p")
-            add(target.port.toString())
-            add("-i")
-            add(key.privateKey.absolutePath)
-            // 只用密钥登录：提示输入口令会卡住整个调用
-            add("-o")
-            add("BatchMode=yes")
-            // 首次连接自动记录指纹；之后指纹变化时 ssh 会拒绝，起到防中间人的作用
-            add("-o")
-            add("StrictHostKeyChecking=accept-new")
-            add("-o")
-            add("UserKnownHostsFile=${knownHostsFile.absolutePath}")
-            add("-o")
-            add("ConnectTimeout=10")
-            add("-o")
-            add("LogLevel=ERROR")
-            add("${target.username}@${target.host}")
-            // 不要再加 `--`：host 之后的所有参数会被原样拼成远端命令，
-            // 加 `--` 会让远端 shell 把它当成选项并报 `sh: --: invalid option`
-            add(remoteCommand)
-        }
-        return exec(
-            command = args,
-            env = env,
-            stdin = stdin,
-            context = shellContext(
-                command = remoteCommand,
-                env = env,
-                overtimeMillis = overtimeMillis,
-                autoStopOnOvertime = autoStopOnOvertime,
-                stdin = stdin,
-                onOvertime = onOvertime,
-            ),
-        )
-    }
-
-    // ---- 文件 ----
-
-    fun readText(target: SshTarget, path: String): String =
-        run(target, "cat -- ${resolveRemotePath(target, path).shellQuote()}").let { result ->
-            require(result.exitCode == 0) {
-                result.stderr.ifBlank { "读取失败（exit ${result.exitCode}）" }
-            }
-            result.stdout
-        }
-
-    /** 二进制走 base64 传输，避免终端编码破坏内容 */
-    fun readBytes(target: SshTarget, path: String): ByteArray =
-        run(target, "base64 -w 0 -- ${resolveRemotePath(target, path).shellQuote()}").let { result ->
-            require(result.exitCode == 0) {
-                result.stderr.ifBlank { "读取失败（exit ${result.exitCode}）" }
-            }
-            runCatching { Base64.getMimeDecoder().decode(result.stdout.trim()) }
-                .getOrElse { error("远端 base64 输出无法解码：${result.stdout.take(200)}") }
-        }
-
-    fun writeText(target: SshTarget, path: String, text: String, overwrite: Boolean): SshStat {
-        val remotePath = resolveRemotePath(target, path)
-        val quoted = remotePath.shellQuote()
-        if (!overwrite) {
-            val existing = stat(target, path)
-            require(existing == null) { "File already exists: $path" }
-        }
-        // 内容从 stdin 整段送过去，在远端本地落盘，不经过额外的网络往返
-        val result = run(
-            target = target,
-            command = "mkdir -p -- \"\$(dirname -- $quoted)\" && cat > $quoted",
-            stdin = text.toByteArray(),
-        )
-        require(result.exitCode == 0) {
-            result.stderr.ifBlank { "写入失败（exit ${result.exitCode}）" }
-        }
-        return stat(target, path) ?: SshStat(isDirectory = false, sizeBytes = text.toByteArray().size.toLong())
-    }
-
-    fun stat(target: SshTarget, path: String): SshStat? {
-        val quoted = resolveRemotePath(target, path).shellQuote()
-        val result = run(target, "stat -c '%F|%s' -- $quoted 2>/dev/null || true")
-        val line = result.stdout.lineSequence().firstOrNull { it.contains('|') } ?: return null
-        val type = line.substringBefore('|')
-        val size = line.substringAfter('|').trim().toLongOrNull() ?: 0L
-        return SshStat(isDirectory = type.contains("directory"), sizeBytes = size)
-    }
-
-    fun delete(target: SshTarget, path: String, recursive: Boolean): Boolean {
-        require(path.isNotBlank() && path != "." && path != "~") { "拒绝删除工作区根目录" }
-        val quoted = resolveRemotePath(target, path).shellQuote()
-        val result = run(target, "rm ${if (recursive) "-rf" else "-f"} -- $quoted")
-        return result.exitCode == 0
-    }
-
-    // ---- 内部 ----
-
-    /** 相对路径挂到 [SshTarget.remoteRoot] 下；绝对路径原样使用 */
-    fun resolveRemotePath(target: SshTarget, path: String): String {
-        val normalized = path.replace('\\', '/').trim()
-        require(!normalized.contains('\u0000')) { "路径包含非法字符" }
-        return when {
-            normalized.startsWith("/") -> normalized
-            normalized.isEmpty() || normalized == "." -> target.remoteRoot
-            else -> "${target.remoteRoot.trimEnd('/')}/$normalized"
-        }
-    }
-
-    private fun shellContext(
-        command: String,
-        env: ToolchainEnvironment,
-        overtimeMillis: Long,
-        autoStopOnOvertime: Boolean,
-        stdin: ByteArray?,
-        onOvertime: (() -> Unit)?,
-    ) = WorkspaceShellContext(
-        root = "",
-        command = command,
-        cwd = "",
-        // ssh 进程本身不依赖工作区目录，用 ssh 目录兜底
-        workingDir = sshDir,
-        homeDir = sshDir,
-        tempDir = sshDir,
-        overtimeMillis = overtimeMillis,
-        autoStopOnOvertime = autoStopOnOvertime,
-        extraEnv = env.extraEnv,
-        pathPrepend = env.pathPrepend,
-        stdin = stdin,
-        onOvertime = onOvertime,
-    )
-
-    private fun exec(
-        command: List<String>,
-        env: ToolchainEnvironment,
-        stdin: ByteArray?,
-        context: WorkspaceShellContext = shellContext(
-            command = command.joinToString(" "),
-            env = env,
-            overtimeMillis = WorkspaceShellContext.DEFAULT_OVERTIME_MILLIS,
-            autoStopOnOvertime = false,
-            stdin = stdin,
-            onOvertime = null,
-        ),
-    ): WorkspaceCommandResult {
+    private fun execKeyManagement(command: List<String>): KeygenResult {
         sshDir.mkdirs()
-        val process = ProcessBuilder(command)
+        val toolchain = environment()
+        val builder = ProcessBuilder(command)
             .directory(sshDir)
             .redirectErrorStream(false)
-            .apply { environment().putAll(context.environment()) }
-            .start()
-        return process.readResult(context)
+        val processEnvironment = builder.environment()
+        processEnvironment.putAll(toolchain.extraEnv)
+        processEnvironment["PATH"] =
+            (toolchain.pathPrepend + processEnvironment.getValue("PATH")).joinToString(":")
+        val process = builder.start()
+        val finished = process.waitFor(10, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            return KeygenResult(-1, "", "ssh-keygen timed out")
+        }
+        return KeygenResult(
+            exitCode = process.exitValue(),
+            stdout = process.inputStream.bufferedReader().use { it.readText() },
+            stderr = process.errorStream.bufferedReader().use { it.readText() },
+        )
     }
 
+    private data class KeygenResult(val exitCode: Int, val stdout: String, val stderr: String)
+
     companion object {
-        const val SSH_BINARY = "ssh"
         private const val PRIVATE_KEY_NAME = "id_ed25519"
         private const val KEY_COMMENT = "rikkahub"
         private const val TERMEX_REQUIRED_MESSAGE =

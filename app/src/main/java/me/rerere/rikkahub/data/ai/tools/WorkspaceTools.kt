@@ -20,7 +20,6 @@ import me.rerere.ai.ui.toMetadata
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.utils.generateUnifiedDiff
-import me.rerere.workspace.SshRunner
 import me.rerere.workspace.SshTarget
 import me.rerere.workspace.WorkspaceFileEntry
 import org.koin.java.KoinJavaComponent.getKoin
@@ -87,7 +86,6 @@ data class WorkspaceToolContext(
      *
      * 为 null 时一切沿用本地 `File` + 原生 shell 的路径。
      */
-    val sshRunner: SshRunner? = null,
     val sshTarget: SshTarget? = null,
     /** 工具名前缀；远程组用 [SSH_TOOL_PREFIX]，本地组为空 */
     val toolPrefix: String = "",
@@ -98,7 +96,7 @@ data class WorkspaceToolContext(
     val conversationId: Uuid? = null,
 ) {
     /** 是否走远程；两个字段必须成对出现，缺一个就按本地处理 */
-    val isRemote: Boolean get() = sshRunner != null && sshTarget != null
+    val isRemote: Boolean get() = toolPrefix == SSH_TOOL_PREFIX && sshTarget != null
 
     /** 带前缀的工具名，例如 `ssh_read_file` */
     fun toolName(base: String): String = toolPrefix + base
@@ -166,7 +164,7 @@ private fun createReadFileTool(
     execute = {
         val raw = it.jsonObject.string("path") ?: error("path is required")
         if (context.isRemote) {
-            readRemoteFile(context, raw)
+            readRemoteFile(context, workspaceRepository, raw)
         } else {
             val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             if (file.path.isImagePath()) {
@@ -219,7 +217,7 @@ private fun createWriteFileTool(
         val text = params.string("text") ?: error("text is required")
         val overwrite = params["overwrite"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
         val entry = if (context.isRemote) {
-            writeRemoteText(context, raw, text, overwrite)
+            writeRemoteText(context, workspaceRepository, raw, text, overwrite)
         } else {
             val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             writeToolText(file, text, overwrite, context.workingDir, raw)
@@ -269,7 +267,7 @@ private fun createEditFileTool(
         require(oldText.isNotEmpty()) { "old_text must not be empty" }
 
         val original = if (context.isRemote) {
-            readRemoteText(context, raw)
+            readRemoteText(context, workspaceRepository, raw)
         } else {
             readToolText(resolveWorkspaceToolFile(context, workspaceRepository, raw), raw)
         }
@@ -280,7 +278,7 @@ private fun createEditFileTool(
             error("${e.message} (path: $raw)")
         }
         val entry = if (context.isRemote) {
-            writeRemoteText(context, raw, result.updated, overwrite = true)
+            writeRemoteText(context, workspaceRepository, raw, result.updated, overwrite = true)
         } else {
             val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             writeToolText(file, result.updated, overwrite = true, context.workingDir, raw)
@@ -563,22 +561,27 @@ private suspend fun resolveWorkspaceToolFile(
 } ?: resolveToolFile(raw, context.workingDir)
 
 /** 远程读文本：先 stat 判断存在/类型/大小，再取内容，避免把目录或超大文件整个拉过来 */
-private suspend fun readRemoteText(context: WorkspaceToolContext, raw: String): String =
-    withContext(Dispatchers.IO) {
-        val runner = context.sshRunner ?: error("SSH 未配置")
-        val target = context.sshTarget ?: error("SSH 未配置")
-        val stat = runner.stat(target, raw) ?: error("File does not exist: $raw")
-        require(!stat.isDirectory) { "Path is not a file: $raw" }
-        require(stat.sizeBytes <= MAX_READ_FILE_BYTES) {
-            "File is too large to read: $raw (${stat.sizeBytes / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB). Use shell commands like head, tail, or grep to read parts of it."
-        }
-        runner.readText(target, raw)
+private suspend fun readRemoteText(
+    context: WorkspaceToolContext,
+    workspaceRepository: WorkspaceRepository,
+    raw: String,
+): String {
+    val workspaceId = context.workspaceId ?: error("SSH workspace is not configured")
+    val size = workspaceRepository.fileSize(workspaceId, raw)
+    require(size <= MAX_READ_FILE_BYTES) {
+        "File is too large to read: $raw (${size / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB). Use shell commands like head, tail, or grep to read parts of it."
     }
+    return workspaceRepository.readText(workspaceId, raw)
+}
 
 /** 远程读文件，图片走 base64 拉回来再交给聊天文件管理器 */
-private suspend fun readRemoteFile(context: WorkspaceToolContext, raw: String): List<UIMessagePart> {
+private suspend fun readRemoteFile(
+    context: WorkspaceToolContext,
+    workspaceRepository: WorkspaceRepository,
+    raw: String,
+): List<UIMessagePart> {
     if (!raw.isImagePath()) {
-        val text = readRemoteText(context, raw)
+        val text = readRemoteText(context, workspaceRepository, raw)
         return listOf(
             UIMessagePart.Text(
                 buildJsonObject {
@@ -588,16 +591,12 @@ private suspend fun readRemoteFile(context: WorkspaceToolContext, raw: String): 
             )
         )
     }
-    val bytes = withContext(Dispatchers.IO) {
-        val runner = context.sshRunner ?: error("SSH 未配置")
-        val target = context.sshTarget ?: error("SSH 未配置")
-        val stat = runner.stat(target, raw) ?: error("File does not exist: $raw")
-        require(!stat.isDirectory) { "Path is not a file: $raw" }
-        require(stat.sizeBytes <= MAX_READ_FILE_BYTES) {
-            "File is too large to read: $raw (${stat.sizeBytes / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB)."
-        }
-        runner.readBytes(target, raw)
+    val workspaceId = context.workspaceId ?: error("SSH workspace is not configured")
+    val size = workspaceRepository.fileSize(workspaceId, raw)
+    require(size <= MAX_READ_FILE_BYTES) {
+        "File is too large to read: $raw (${size / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB)."
     }
+    val bytes = workspaceRepository.readBytes(workspaceId, raw)
     val filesManager = getKoin().get<FilesManager>()
     val uris = filesManager.createChatFilesByByteArrays(listOf(bytes))
     return listOf(
@@ -614,27 +613,17 @@ private suspend fun readRemoteFile(context: WorkspaceToolContext, raw: String): 
 /** 远程写文本：内容经 stdin 一次性发过去，在远端本地落盘 */
 private suspend fun writeRemoteText(
     context: WorkspaceToolContext,
+    workspaceRepository: WorkspaceRepository,
     raw: String,
     text: String,
     overwrite: Boolean,
-): WorkspaceFileEntry = withContext(Dispatchers.IO) {
-    val runner = context.sshRunner ?: error("SSH 未配置")
-    val target = context.sshTarget ?: error("SSH 未配置")
+): WorkspaceFileEntry {
+    val workspaceId = context.workspaceId ?: error("SSH workspace is not configured")
     val bytes = text.toByteArray()
     require(bytes.size <= MAX_WRITE_FILE_BYTES) {
         "Content is too large to write: ${bytes.size} bytes (max $MAX_WRITE_FILE_BYTES)"
     }
-    if (!overwrite) {
-        require(runner.stat(target, raw) == null) { "File already exists: $raw" }
-    }
-    val stat = runner.writeText(target, raw, text, overwrite)
-    WorkspaceFileEntry(
-        path = raw,
-        name = raw.trimEnd('/').substringAfterLast('/'),
-        isDirectory = false,
-        sizeBytes = stat.sizeBytes,
-        updatedAt = System.currentTimeMillis(),
-    )
+    return workspaceRepository.writeText(workspaceId, raw, text, overwrite)
 }
 
 private suspend fun readToolText(file: File, raw: String): String = withContext(Dispatchers.IO) {
