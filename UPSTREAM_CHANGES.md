@@ -15,6 +15,7 @@
 - 维护策略（2026-11-12）：**Phone Use（AI 操作屏幕）永远不会纳入修改范围，除了从上游按例同步的情况。** 功能兼容性（支持的 Android 版本、渠道、动作集合）完全由上游项目决定，本 fork 不主动改造。详见第 4 节第 13 条与第 15.2 节。
 - 旧版文档以 `6304a995` 为基线记录当时未提交的改动；这些改动已经进入 `master`，相关章节保留作历史说明。
 - 本批次（2026-12-01，PR #3）：**加回 PRoot/Linux 工作区**。以「上游 `WorkspaceBackend` 骨架」重搭 `workspace` 模块——引入 `WorkspaceBackend` + `LocalWorkspaceBackend`(PRoot) + `ProotShellRunner`/`RootfsInstaller`/`RootfsPatcher`/`ProotTermination` 与 4 个 proot `.so`，并新增 `HostWorkspaceBackend`（保留 fork 的 Android 原生沙箱）。工作区现支持三类：本地沙箱 / Linux(PRoot) / SSH。详见第 29 节。
+- 本批次（2026-12-08，PR #4，待合并）：**SSH 工作区迁移到上游 JSch 实现**（`SshConnectionPool` + `SshWorkspaceBackend`），并在其上重新加回 fork 的 5 项能力：Termux/Linux 一键初始化、公钥一键导入、密钥管理页、备份携带 `files/ssh/`、AI 直接写文件（改为 SFTP 临时文件 + rename 原子写）。认证只保留密钥、不用 Keystore、指纹保持首次自动接受、保留跳板机、工具名保留 `ssh_` 前缀。详见第 30 节。
 
 ---
 
@@ -1670,3 +1671,84 @@ queued → attached_to_agent_message → provider_request_started in_prompt=true
 - **真机验证未做**：rootfs 下载安装、PRoot 内 bash/apt、终端、后台命令、三类切换目前只到「编译通过 + 代码审查」，需在设备上（arm64 与 x86_64）实测。
 - **SSH 未迁移上游实现**：fork 保留自有 `SshRunner`；上游 `SshConnectionPool`/跳板机特性本 fork 仍不提供。
 - 安装 rootfs 是长任务，需联网下载数十 MB；`UbuntuRootfs` 默认 URL 指向 `cdimage.ubuntu.com`，发行版升级后可能 404，用户可在安装弹窗改 URL。
+
+---
+
+## 30. SSH 工作区迁移到上游 JSch 实现（2026-12-08，PR #4，待合并）
+
+把 fork 自有的 `SshRunner`（借用 `bin.mt.termex` 的 `ssh` 二进制、每条命令起一个 `ProcessBuilder` 进程）换成上游的 `SshConnectionPool` + `SshWorkspaceBackend`（JSch 内嵌），并在**新基座之上**重新实现 fork 的既有能力。
+
+### 30.1 引入的上游文件
+
+```
+workspace/src/main/java/me/rerere/workspace/ssh/{SshConfig,SshConnection,SshConnectionPool,SshShell,SshWorkspaceBackend}.kt
+app/src/main/java/me/rerere/rikkahub/data/model/SshWorkspaceSettings.kt
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/workspace/{WorkspaceSshEditorPage,WorkspaceSshEditorVM,SshTerminalTransport}.kt
+workspace/src/test/java/me/rerere/workspace/ssh/{SshJumpHostTest,SshWorkspaceBackendTest}.kt
+```
+
+依赖 `jsch 2.28.8` / `bouncycastle 1.86` 在迁移前就已存在于 `gradle/libs.versions.toml` 与 `workspace/build.gradle.kts`，本次无需改动。
+
+### 30.2 保留的 fork 能力（全部在上游基座之上重建）
+
+| 能力 | 落地位置 |
+|---|---|
+| Termux/Linux 一键初始化与重连 | `workspace/src/main/assets/ssh/*.sh`（7 个模板）+ `SshRunner.setupCommand` / `reconnectCommand` |
+| 公钥一键导入 | `assets/ssh/public_key_import.sh` + `SshRunner.importKeyCommand`，入口在 `WorkspaceSshEditorPage` |
+| SSH 密钥管理页 | `SshKeyPage` + `SshRunner.ensureKeyPair` / `exportKeyPair` / `importKeyPair` |
+| 备份携带 `files/ssh/` | `BackupManager` 的 `SSH_DIR` 导入导出与白名单校验 |
+| AI 直接写文件 | `ssh_write_file` / `ssh_edit_file` 保留；`SSH.capabilities().fileWriteTools = true` |
+
+### 30.3 关键决策
+
+| 决策点 | 结论 |
+|---|---|
+| 认证方式 | 只保留密钥认证；不引入密码 / passphrase |
+| 凭据存储 | 不用 Android Keystore；私钥仍为 `files/ssh/id_ed25519` 明文文件，`ssh_config.encryptedPrivateKey` 实际存明文（代码注释已标注） |
+| 主机指纹 | 保持 fork 语义：首次自动记录，之后变化即拒绝；不使用上游的首次弹窗确认 |
+| 配置界面 | 用上游独立编辑页 `WorkspaceSshEditorPage` |
+| 跳板机 | 保留（`SshJumpHostSettings` + `SshJumpHostTest`） |
+| 工具命名 | 保留 `ssh_` 前缀，避免历史对话中的工具名失配 |
+| 工作区类型 | `HOST`（Android 原生沙箱）/ `LOCAL`（PRoot）/ `SSH` 三类并存；上游 `WorkspaceType` 只有后两者，`HOST` 为 fork 新增 |
+
+### 30.4 原子写
+
+上游默认把 `SSH.capabilities().fileWriteTools` 置为 `false`，原因是 SFTP `put(..., OVERWRITE)` 会先把远端文件截断为 0 字节，中途断线会留下残缺文件。
+
+本 fork 改用同目录临时文件 + `rename`：
+
+```kotlin
+put(ByteArrayInputStream(bytes), tmpPath, ChannelSftp.OVERWRITE)
+rename(tmpPath, targetPath)   // 同一文件系统内原子替换
+```
+
+失败时清理临时文件；`SSH_FX_OP_UNSUPPORTED` 时记日志并回退到直接写（不静默）。`SshWorkspaceBackendTest.failedAtomicWriteKeepsOriginalFile` 覆盖该路径。
+
+### 30.5 数据迁移 35 → 36
+
+`Migration_35_36` 把 `workspaces` 的 `ssh_host` / `ssh_port` / `ssh_username` / `ssh_root` 四列转换成单列 `ssh_config`（`SshWorkspaceSettings` 的 JSON），字段映射 `host` / `port` / `username` / `remoteDir`。旧列保留不删，便于回滚。
+
+### 30.6 验证状态
+
+| 命令 | 结果 |
+|---|---|
+| `:workspace:compileDebugKotlin` | 通过 |
+| `:app:compileGithubDebugKotlin` | 通过 |
+| `spotlessCheck` | 通过 |
+| `:workspace:testDebugUnitTest` | 45 个测试，23 失败，8 跳过 —— **Windows 环境限制，非代码缺陷** |
+
+各平台差异：
+
+- 上游 SSH 测试把 `tempFolder.newFolder("remote").path`（Windows 路径 `C:\Users\...`）当作**远端**路径，而生产代码要求 POSIX 绝对路径（`SshWorkspaceBackend.kt` 的 `require(normalized.startsWith("/"))`，与上游一致）。
+- 测试服务器用 `ProcessShellFactory(command, "/usr/bin/env", "/bin/sh", "-c", command)`，写死 POSIX shell。
+- 上游 CI 为 Linux；这批测试本身是 Linux-only。
+
+**结论：这 23 个失败需在 Linux/macOS 或 CI 复跑确认，不代表迁移逻辑有问题。** 与第 7.4 / 18 / 21 节记录的 Windows 测试口径属同类，但根因不同（那几处是 Datastore 的 `atomicMoveTo`）。
+
+### 30.7 已知限制 / 注意
+
+- **真机验证未做**：密钥备份/恢复、公钥导入、Termux/Linux 初始化与重连、首次连接与指纹变化、跳板机认证、SSH 终端与 SFTP 原子写、工作区备份恢复，均需在设备上实测。
+- **凭据为明文**：不用 Keystore 意味着 `ssh_config` 里的私钥是明文，备份包里 `files/ssh/` 也是明文；导出备份时需提示用户妥善保管。
+- **`SshRunner` 被裁剪**：连接 / 执行 / 文件读写方法已删除，只保留密钥管理与命令模板渲染；`WorkspaceRepository` 的 SSH 分支改走 `SshWorkspaceBackend`。
+- **原子写的 rename 回退**：极少数 SFTP 实现不支持 rename，此时会退回直接写并记警告日志，该路径仍有截断风险。
+
