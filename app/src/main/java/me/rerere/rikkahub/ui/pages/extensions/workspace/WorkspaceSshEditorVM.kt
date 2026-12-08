@@ -12,11 +12,11 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.SshJumpHostDraft
 import me.rerere.rikkahub.data.model.SshWorkspaceDraft
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.workspace.SshEnvironment
+import me.rerere.workspace.SshTarget
 import me.rerere.workspace.ssh.SshAuthType
 import me.rerere.workspace.ssh.SshHostKey
 import me.rerere.workspace.ssh.SshProbeResult
-import me.rerere.workspace.SshEnvironment
-import me.rerere.workspace.SshTarget
 
 class WorkspaceSshEditorVM(
     private val id: String?,
@@ -247,7 +247,6 @@ class WorkspaceSshEditorVM(
     }
 
     private fun String.toPortOrNull(): Int? = trim().toIntOrNull()?.takeIf { it in 1..65535 }
-
 }
 
 data class WorkspaceSshEditorState(

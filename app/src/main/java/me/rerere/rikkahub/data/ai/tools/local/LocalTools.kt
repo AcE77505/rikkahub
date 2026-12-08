@@ -2,8 +2,8 @@ package me.rerere.rikkahub.data.ai.tools.local
 
 import android.content.Context
 import me.rerere.ai.core.Tool
-import me.rerere.rikkahub.data.ai.tools.SSH_TOOL_PREFIX
 import me.rerere.rikkahub.data.ai.tools.LINUX_TOOL_PREFIX
+import me.rerere.rikkahub.data.ai.tools.SSH_TOOL_PREFIX
 import me.rerere.rikkahub.data.ai.tools.WorkspaceToolContext
 import me.rerere.rikkahub.data.ai.tools.createWorkspaceTools
 import me.rerere.rikkahub.data.datastore.Settings

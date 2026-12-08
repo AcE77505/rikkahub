@@ -248,7 +248,8 @@ class WorkspaceRepository(
         } else {
             null
         }
-        val sshSettings = if (type == WorkspaceEntity.TYPE_SSH && normalizedHost != null && normalizedUsername != null) {
+        val sshSettings = if (type == WorkspaceEntity.TYPE_SSH && normalizedHost != null &&
+            normalizedUsername != null) {
             SshWorkspaceSettings(
                 host = normalizedHost,
                 port = port,

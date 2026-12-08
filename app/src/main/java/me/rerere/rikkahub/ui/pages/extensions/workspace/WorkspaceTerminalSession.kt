@@ -65,7 +65,8 @@ internal fun createWorkspaceTerminalSession(
     val shell = toolchain?.shellPath ?: DEFAULT_SHELL
     val systemPath = "/system/bin:/system/xbin:/vendor/bin:/sbin:/bin"
     // 内置命令（obscura）排在工具链前面，保证终端里直接敲命令就能用
-    val path = (repository.bundledBinPath() + toolchain?.pathPrepend.orEmpty() + listOf(systemPath, "/usr/bin", "/usr/local/bin"))
+    val path = (repository.bundledBinPath() + toolchain?.pathPrepend.orEmpty() +
+        listOf(systemPath, "/usr/bin", "/usr/local/bin"))
         .filter { it.isNotBlank() }
         .distinct()
         .joinToString(":")
@@ -110,7 +111,8 @@ private fun createSshTerminalSession(
     }
 }
 
-/** 终端启动前只保证目录存在；命令环境本身总是可用的（Android 原生 shell） */internal fun prepareWorkspaceTerminalSession(context: Context, root: String) {
+/** 终端启动前只保证目录存在；命令环境本身总是可用的（Android 原生 shell） */
+internal fun prepareWorkspaceTerminalSession(context: Context, root: String) {
     val appContext = context.applicationContext
     val workspaceDir = File(File(appContext.filesDir, "workspaces"), root)
     val repository: WorkspaceRepository = GlobalContext.get().get()
