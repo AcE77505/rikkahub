@@ -19,9 +19,11 @@ class WorkspaceVM(
     val declared = repository.declaredFlow()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    fun create(name: String) {
+    /** 新建工作区；成功后回调新工作区 id，由界面跳进详情页再选类型 */
+    fun create(name: String, onCreated: (String) -> Unit) {
         viewModelScope.launch {
-            runCatching { repository.create(name) }
+            val created = runCatching { repository.create(name) }.getOrNull()
+            created?.let { onCreated(it.id) }
         }
     }
 

@@ -17,7 +17,6 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -89,8 +88,6 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    // 加号先选类型：本地沙箱 / SSH 远程
-    var showTypeSheet by rememberSaveable { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<WorkspaceEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<WorkspaceEntity?>(null) }
     val cancelledMessage = stringResource(R.string.workspace_page_declared_cancelled, "%s")
@@ -158,7 +155,7 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showTypeSheet = true }) {
+            FloatingActionButton(onClick = { showAddDialog = true }) {
                 Icon(HugeIcons.Add01, contentDescription = null)
             }
         },
@@ -205,36 +202,6 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
         }
     }
 
-    if (showTypeSheet) {
-        ModalBottomSheet(onDismissRequest = { showTypeSheet = false }) {
-            CardGroup(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                title = { Text(stringResource(R.string.workspace_page_create)) },
-            ) {
-                item(
-                    onClick = {
-                        showTypeSheet = false
-                        showAddDialog = true
-                    },
-                    headlineContent = { Text(stringResource(R.string.workspace_page_type_local)) },
-                    supportingContent = { Text(stringResource(R.string.workspace_page_type_local_desc)) },
-                    leadingContent = { CardGroupIcon(HugeIcons.FolderCode) },
-                )
-                item(
-                    onClick = {
-                        showTypeSheet = false
-                        navController.navigate(Screen.WorkspaceSshEditor(null))
-                    },
-                    headlineContent = { Text(stringResource(R.string.workspace_page_type_ssh)) },
-                    supportingContent = { Text(stringResource(R.string.workspace_page_type_ssh_desc)) },
-                    leadingContent = { CardGroupIcon(HugeIcons.CloudServer) },
-                )
-            }
-        }
-    }
-
     if (showAddDialog) {
         EditWorkspaceDialog(
             title = stringResource(R.string.workspace_page_create),
@@ -243,7 +210,8 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
             existingNames = workspaces.map { it.name.trim() }.toSet(),
             onDismiss = { showAddDialog = false },
             onConfirm = { name ->
-                vm.create(name)
+                // 新建后直接进详情页，工作区类型（本地 / Linux / SSH）在那里确定
+                vm.create(name) { id -> navController.navigate(Screen.WorkspaceDetail(id)) }
                 showAddDialog = false
             },
         )
