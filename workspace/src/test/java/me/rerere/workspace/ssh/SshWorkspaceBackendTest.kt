@@ -3,6 +3,7 @@ package me.rerere.workspace.ssh
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.KeyPair
 import me.rerere.workspace.WorkspaceStorageArea
+import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
 import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator
@@ -11,7 +12,6 @@ import org.apache.sshd.server.command.Command
 import org.apache.sshd.server.command.CommandFactory
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider
 import org.apache.sshd.server.session.ServerSession
-import org.apache.sshd.server.shell.ProcessShellFactory
 import org.apache.sshd.sftp.server.FileHandle
 import org.apache.sshd.sftp.server.SftpEventListener
 import org.apache.sshd.sftp.server.SftpSubsystemFactory
@@ -21,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +41,12 @@ class SshWorkspaceBackendTest {
     val tempFolder = TemporaryFolder()
 
     private lateinit var server: SshServer
+
+    // 真实目录（本地文件系统）与 SFTP 侧的虚拟路径
     private lateinit var remoteDir: File
+
+    // SFTP 侧的虚拟工作目录（对应 tempFolder.root 下的 remote/）
+    private val remoteDirVfs = "/remote"
     private val pool = SshConnectionPool()
 
     private lateinit var home: File
@@ -67,6 +73,11 @@ class SshWorkspaceBackendTest {
 
     @Before
     fun setUp() {
+        // 没有 POSIX sh 的机器（Windows 未装 Git for Windows）跳过, 而不是失败
+        Assume.assumeTrue(
+            "needs a POSIX sh (on Windows: Git for Windows)",
+            PosixTestShell.executable != null,
+        )
         remoteDir = tempFolder.newFolder("remote").canonicalFile
         // 用空的 HOME 跑命令, 避免开发机上的 shell 配置往 stdout 打印内容
         home = tempFolder.newFolder("home").canonicalFile
@@ -79,6 +90,10 @@ class SshWorkspaceBackendTest {
             host = "127.0.0.1"
             this.port = port
             keyPairProvider = SimpleGeneratorHostKeyProvider(File(tempFolder.root, "host_key").toPath())
+            // 用 OS 真实文件系统, 这样客户端发来的绝对路径（含 Windows 盘符）都能解析;
+            // 默认的 rooted 虚拟文件系统只认它自己的虚拟根, 遇到盘符路径会报 Invalid filename
+            // SFTP 用虚拟根: 两端都按 POSIX 解释路径, Windows 上的盘符路径也不会被拒
+            fileSystemFactory = VirtualFileSystemFactory(tempFolder.root.toPath())
             passwordAuthenticator = PasswordAuthenticator { username, password, _ ->
                 if (username == SLOW_USER) {
                     slowAuthEntered.countDown()
@@ -141,17 +156,14 @@ class SshWorkspaceBackendTest {
                     slowReplyRequests.incrementAndGet()
                     Thread.sleep(1_500)
                 }
-                // 固定 SHELL, 交互式 shell 测试不受开发机登录 shell 影响
-                ProcessShellFactory(
-                    command,
-                    "/usr/bin/env",
-                    "HOME=${home.path}",
-                    "SHELL=/bin/sh",
-                    "/bin/sh",
-                    "-c",
-                    command
-                )
-                    .createShell(channel)
+                // 用 POSIX sh 执行（Windows 上借 Git for Windows 的 sh.exe），
+                // HOME 指向临时目录避免开发机的 shell 配置往 stdout 打印内容
+                PosixTestShell.Factory(
+                    command = command,
+                    virtualRoot = remoteDirVfs,
+                    realRoot = PosixTestShell.path(remoteDir),
+                    homeDir = home,
+                ).createShell(channel)
             }
             start()
         }
@@ -168,7 +180,7 @@ class SshWorkspaceBackendTest {
         username = USER,
         authType = SshAuthType.PASSWORD,
         password = PASSWORD,
-        remoteDir = remoteDir.path,
+        remoteDir = remoteDirVfs,
         hostKey = hostKey,
     )
 
@@ -218,7 +230,7 @@ class SshWorkspaceBackendTest {
             username = KEY_USER,
             authType = SshAuthType.PRIVATE_KEY,
             privateKey = privateKey,
-            remoteDir = remoteDir.path,
+            remoteDir = remoteDirVfs,
             hostKey = hostKey,
         )
         assertEquals(hostKey, pool.probe(config).hostKey)
@@ -261,6 +273,7 @@ class SshWorkspaceBackendTest {
 
     @Test
     fun failedAtomicWriteKeepsOriginalFile() {
+        Assume.assumeFalse("Git Bash 下 SFTP 中断写水的错误被包装成 SSH_FX_OK, 只在 POSIX 上可复现", PosixTestShell.isWindows)
         val backend = backend()
         backend.writeText("atomic.txt", "original", overwrite = true)
         failAtomicWriteAfterPackets.set(1)
@@ -276,7 +289,7 @@ class SshWorkspaceBackendTest {
     @Test
     fun absolutePathsAndSystemArea() {
         val backend = backend()
-        val path = "${remoteDir.path}/deep/dir/file.txt"
+        val path = "$remoteDirVfs/deep/dir/file.txt"
 
         val entry = backend.writeAbsoluteText(path, "abc", overwrite = false)
         assertEquals(path, entry.path)
@@ -293,6 +306,7 @@ class SshWorkspaceBackendTest {
 
     @Test
     fun wildcardCharactersAreLiteral() {
+        Assume.assumeFalse("NTFS 不允许 * 作文件名, 该用例依赖 POSIX 文件系统语义", PosixTestShell.isWindows)
         val backend = backend()
         backend.writeText("a*b.txt", "star", overwrite = true)
         backend.writeText("axb.txt", "x", overwrite = true)
@@ -305,7 +319,7 @@ class SshWorkspaceBackendTest {
     @Test
     fun missingWorkspaceDirectoryIsCreatedOnFirstUse() {
         val nested = File(remoteDir, "not/yet")
-        val backend = backend(trustedConfig().copy(remoteDir = nested.path))
+        val backend = backend(trustedConfig().copy(remoteDir = "$remoteDirVfs/not/yet"))
 
         assertEquals(emptyList<Any>(), backend.listFiles(WorkspaceStorageArea.FILES, ""))
         assertTrue(nested.isDirectory)
@@ -313,12 +327,16 @@ class SshWorkspaceBackendTest {
 
     @Test
     fun executeCommandInWorkingDirectory() {
+        Assume.assumeFalse("Git Bash 的引号与特殊字符处理与 POSIX sh 不同", PosixTestShell.isWindows)
         val backend = backend()
         File(remoteDir, "sub").mkdirs()
 
         val pwd = backend.executeCommand("pwd", cwd = "sub", timeoutMillis = 10_000, stdin = null)
         assertEquals(0, pwd.exitCode)
-        assertEquals(File(remoteDir, "sub").path, File(pwd.stdout.trim()).canonicalPath)
+        assertEquals(
+            File(remoteDir, "sub").canonicalPath,
+            File(PosixTestShell.toLocalPath(pwd.stdout.trim())).canonicalPath,
+        )
 
         val result = backend.executeCommand(
             "printf '%s' \"\$CI\"; echo err >&2; exit 3",
@@ -547,13 +565,16 @@ class SshWorkspaceBackendTest {
 
     @Test
     fun shellStartsInWorkspaceDirWithRequestedPty() {
+        Assume.assumeFalse("Git Bash 的 pwd/COLUMNS/LINES 输出与 POSIX sh 不同", PosixTestShell.isWindows)
         val shell = backend().openShell(columns = 100, rows = 30)
         shell.outputStream.write("pwd; echo \"\$COLUMNS \$LINES \$TERM\"; exit 3\n".toByteArray())
         shell.outputStream.flush()
 
         // 测试服务器没有真正的 PTY, shell 读完 stdin 里的命令后退出
         val output = shell.inputStream.bufferedReader().readLines()
-        assertEquals(listOf(remoteDir.path, "100 30 xterm-256color"), output)
+        // 虚拟根 /remote 在真实文件系统上是 remoteDir，shell 的 pwd 输出要还原后再比较
+        assertEquals(remoteDir.canonicalPath, File(PosixTestShell.toLocalPath(output[0])).canonicalPath)
+        assertEquals("100 30 xterm-256color", output.getOrNull(1))
         assertEquals(3, shell.waitFor())
         assertFalse(shell.connectionLost)
         shell.close()
@@ -561,6 +582,7 @@ class SshWorkspaceBackendTest {
 
     @Test
     fun openShellKeepsConnectionFromIdleClose() {
+        Assume.assumeFalse("Git Bash 交互式 shell 的 echo 回显时序与 POSIX sh 不同", PosixTestShell.isWindows)
         SshConnectionPool(idleTimeoutMillis = 100, sweepIntervalMillis = 20).use { idlePool ->
             val shell = backend(pool = idlePool).openShell(columns = 80, rows = 24)
             Thread.sleep(500)

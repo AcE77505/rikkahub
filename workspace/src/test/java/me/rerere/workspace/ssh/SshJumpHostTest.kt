@@ -1,12 +1,12 @@
 package me.rerere.workspace.ssh
 
+import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
 import org.apache.sshd.server.command.CommandFactory
 import org.apache.sshd.server.forward.AcceptAllForwardingFilter
 import org.apache.sshd.server.forward.RejectAllForwardingFilter
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider
-import org.apache.sshd.server.shell.ProcessShellFactory
 import org.apache.sshd.sftp.server.SftpSubsystemFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -33,9 +34,15 @@ class SshJumpHostTest {
     private lateinit var jump: SshServer
     private lateinit var target: SshServer
     private lateinit var remoteDir: File
+    private val remoteDirVfs = "/remote"
 
     @Before
     fun setUp() {
+        // 没有 POSIX sh 的机器跳过, 而不是失败
+        Assume.assumeTrue(
+            "needs a POSIX sh (on Windows: Git for Windows)",
+            PosixTestShell.executable != null,
+        )
         remoteDir = tempFolder.newFolder("remote").canonicalFile
         jump = startServer("jump", JUMP_USER, JUMP_PASSWORD)
         target = startServer("target", USER, PASSWORD)
@@ -53,12 +60,20 @@ class SshJumpHostTest {
             host = "127.0.0.1"
             port = 0
             keyPairProvider = SimpleGeneratorHostKeyProvider(File(tempFolder.root, "host_key_$name").toPath())
+            // OS 真实文件系统: 客户端发来的绝对路径（含盘符）才能解析
+            // SFTP 用虚拟根, 两端都按 POSIX 解释路径
+            fileSystemFactory = VirtualFileSystemFactory(tempFolder.root.toPath())
             passwordAuthenticator = PasswordAuthenticator { u, p, _ -> u == user && p == password }
             forwardingFilter = AcceptAllForwardingFilter.INSTANCE
             subsystemFactories = listOf(SftpSubsystemFactory())
             commandFactory = CommandFactory { channel, command ->
-                ProcessShellFactory(command, "/usr/bin/env", "HOME=${home.path}", "/bin/sh", "-c", command)
-                    .createShell(channel)
+                // 用 POSIX sh 执行（Windows 上借 Git for Windows 的 sh.exe）
+                PosixTestShell.Factory(
+                    command = command,
+                    virtualRoot = remoteDirVfs,
+                    realRoot = PosixTestShell.path(remoteDir),
+                    homeDir = home,
+                ).createShell(channel)
             }
             start()
         }
@@ -83,7 +98,7 @@ class SshJumpHostTest {
         username = USER,
         authType = SshAuthType.PASSWORD,
         password = PASSWORD,
-        remoteDir = remoteDir.path,
+        remoteDir = remoteDirVfs,
         hostKey = hostKey,
         jumpHost = jumpHost,
     )
@@ -125,7 +140,7 @@ class SshJumpHostTest {
 
             // 大于隧道窗口的数据, 验证双向流控不会卡住
             val payload = ByteArray(4 * 1024 * 1024) { index -> (index % 251).toByte() }
-            it.sftp { sftp -> sftp.put(payload.inputStream(), "${remoteDir.path}/big.bin") }
+            it.sftp { sftp -> sftp.put(payload.inputStream(), "$remoteDirVfs/big.bin") }
             assertTrue(payload.contentEquals(File(remoteDir, "big.bin").readBytes()))
             val counted = it.exec("wc -c", timeoutMillis = 30_000, stdin = payload)
             assertEquals(payload.size.toString(), counted.stdout.trim())

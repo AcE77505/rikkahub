@@ -1,7 +1,7 @@
 package me.rerere.workspace.ssh
 
-/** Windows 盘符路径：`C:\x`、`C:/x`、`/C:/x`；UNC 路径 `\\server\share` */
-private val WINDOWS_DRIVE_PATH = Regex("""^/?[A-Za-z]:[/\\]""")
+/** Windows 盘符路径：`C:\x`、`C:/x`；UNC 路径 `\\server\share` */
+private val WINDOWS_DRIVE_PATH = Regex("""^[A-Za-z]:[/\\]""")
 private val WINDOWS_UNC_PATH = Regex("""^(\\\\|//)[^/\\]""")
 
 /**
@@ -17,15 +17,18 @@ fun isWindowsRemotePath(path: String): Boolean {
 }
 
 /**
- * 规范化 Windows 盘符路径，得到 SFTP 使用的形式：`C:\Users\me` → `/C:/Users/me`。
+ * 规范化 Windows 路径：`C:\Users\me` → `C:/Users/me`。
  *
- * OpenSSH for Windows 的 SFTP 把盘符放在根下（`/C:/...`），而 cmd.exe 用 `C:/...`，
- * 两种形式在 [toShellPath] 里互相转换。
+ * 刻意不留前导斜杠。JDK 的 `Paths.get("/C:/Users/me")` 会抛
+ * `InvalidPathException`（JDK 报 "Invalid filename"），而 `C:/Users/me`
+ * 在 JDK、OpenSSH for Windows 的 sftp、Git Bash 三处都能正常解析。
+ * UNC 路径保留 `//server/share` 形式。
  */
 internal fun normalizeWindowsAbsolute(path: String): String {
-    val unified = path.trim().replace('\\', '/').trimStart('/')
+    val unified = path.trim().replace('\\', '/')
+    val isUnc = unified.startsWith("//")
     val segments = ArrayDeque<String>()
-    unified.split('/').forEach { segment ->
+    unified.trimStart('/').split('/').forEach { segment ->
         when (segment) {
             "", "." -> Unit
             ".." -> segments.removeLastOrNull()
@@ -33,12 +36,13 @@ internal fun normalizeWindowsAbsolute(path: String): String {
         }
     }
     require(segments.isNotEmpty()) { "Path must be absolute: $path" }
-    return "/" + segments.joinToString("/")
+    val body = segments.joinToString("/")
+    return if (isUnc) "//$body" else body
 }
 
-/** 把 SFTP 形式转成远程 shell 可用的形式：`/C:/Users/me` → `C:/Users/me`；POSIX 原样返回 */
+/** 把规范化路径转成远程 shell 可用的形式；Windows 与 POSIX 都直接用规范化结果 */
 internal fun toShellPath(path: String): String =
-    if (isWindowsRemotePath(path)) path.trim().replace('\\', '/').trimStart('/') else path
+    if (isWindowsRemotePath(path)) normalizeWindowsAbsolute(path) else path
 
 /** 按远端路径形态选规范化方式：Windows 盘符路径走 [normalizeWindowsAbsolute]，其余走 POSIX 规则 */
 internal fun normalizeRemoteAbsolute(path: String): String =

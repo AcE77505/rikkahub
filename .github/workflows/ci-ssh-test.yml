@@ -1,0 +1,65 @@
+name: SSH Test (Linux)
+
+# 验证 workspace 模块的 SSH 测试在 Linux 上全量通过。
+# 这些测试用的是 POSIX shell 与 POSIX 文件系统语义，Windows 上有少量用例会被
+# Assume 跳过（见 PosixTestShell / SshWorkspaceBackendTest 里的说明），
+# Linux 上则是唯一能完整验证的地方。
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'workspace/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/ci-ssh-test.yml'
+  pull_request:
+    paths:
+      - 'workspace/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/ci-ssh-test.yml'
+  workflow_dispatch:
+
+jobs:
+  ssh-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # 与 Android Studio 自带的 JetBrains Runtime 21 保持一致
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'jetbrains'
+          java-version: '21'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-ssh-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # 只跑 workspace 模块的单元测试，不涉及 web 前端与签名，无需额外密钥
+      - name: Run SSH unit tests
+        run: ./gradlew :workspace:testDebugUnitTest --no-daemon --console=plain
+
+      - name: Spotless check
+        run: ./gradlew spotlessCheck --no-daemon --console=plain
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssh-test-report
+          path: workspace/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
