@@ -311,7 +311,7 @@ private fun createShellTool(
             append("Run a shell command in the workspace \"${context.workspaceName}\" ")
             append("on the remote host ${target?.endpoint} (remote directory: ${target?.remoteRoot}). ")
             append(
-                "The command runs in a real Linux shell there; tools like python, node or java are available if the host provides them. "
+                "The command runs in the remote host's own shell; tools like python, node or java are available if the host provides them. "
             )
         } else if (context.workspaceId != null) {
             append("Run a shell command in the workspace \"${context.workspaceName}\" ")

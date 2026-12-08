@@ -56,6 +56,9 @@ internal class SshConnection private constructor(
     // lazy 在初始化抛异常时不会缓存结果, 连接恢复后下次访问会重新获取
     val homeDir: String by lazy { sftp { it.home } }
 
+    /** 远端操作系统：决定命令拼接方式与路径分隔符 */
+    val remoteOs: SshRemoteOs by lazy { detectRemoteOs() }
+
     val shell: String by lazy { detectShell() }
 
     fun <T> sftp(block: (ChannelSftp) -> T): T {
@@ -205,7 +208,32 @@ internal class SshConnection private constructor(
         disconnect()
     }
 
+    /**
+     * 探测远端操作系统。
+     *
+     * 先问 `uname -s`（POSIX），拿不到再问 `cmd /c ver`（Windows OpenSSH）。
+     * 两边都失败时按 POSIX 处理，与上游行为一致。
+     */
+    private fun detectRemoteOs(): SshRemoteOs {
+        val uname = runCatching { exec("uname -s", SHELL_DETECT_TIMEOUT_MS) }.getOrNull()
+        if (uname != null && uname.exitCode == 0) {
+            val text = uname.stdout.trim()
+            // Windows 上通常没有 uname；有（如 git-bash 在 PATH 里）也不该当作 POSIX 远端
+            if (text.isNotEmpty() && !text.contains("Windows", ignoreCase = true) &&
+                uname.stderr.isBlank()
+            ) {
+                return SshRemoteOs.POSIX
+            }
+        }
+        val ver = runCatching { exec("cmd /c ver", SHELL_DETECT_TIMEOUT_MS) }.getOrNull()
+        if (ver != null && (ver.stdout + ver.stderr).contains("Windows", ignoreCase = true)) {
+            return SshRemoteOs.WINDOWS
+        }
+        return SshRemoteOs.POSIX
+    }
+
     private fun detectShell(): String {
+        if (remoteOs == SshRemoteOs.WINDOWS) return "cmd.exe"
         val result = exec("command -v bash", SHELL_DETECT_TIMEOUT_MS)
         // 用户的 rc 文件可能会往 stdout 打印内容, 只认最后一个绝对路径
         val bash = result.stdout.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("/") }
@@ -340,12 +368,12 @@ internal class SshConnection private constructor(
             // 被取消时放弃等待, 之后建好的连接直接关掉
             val connection = awaitInterruptibly({ open(config) }, onAbandoned = { it.close() })
             return connection.use {
-                val remoteDir = config.remoteDir.trim()
+                val remoteDir = normalizeRemoteAbsolute(config.remoteDir)
                 SshProbeResult(
                     hostKey = connection.hostKey,
                     homeDir = connection.homeDir,
                     shell = connection.shell,
-                    remoteDirExists = remoteDir.startsWith("/") && connection.sftp { sftp ->
+                    remoteDirExists = connection.sftp { sftp ->
                         sftp.statOrNull(remoteDir)?.isDir == true
                     },
                     jumpHostKey = connection.jumpHostKey,

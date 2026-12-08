@@ -11,6 +11,14 @@ enum class SshAuthType {
     PRIVATE_KEY,
 }
 
+/** 远端操作系统类型：决定命令拼接与路径分隔符。探测失败时按 [POSIX] 处理。 */
+enum class SshRemoteOs {
+    POSIX,
+
+    /** Windows + OpenSSH（cmd.exe / powershell） */
+    WINDOWS,
+}
+
 /** 已信任的主机公钥 */
 @Serializable
 data class SshHostKey(

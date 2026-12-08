@@ -127,21 +127,21 @@ class SshWorkspaceBackend(
     }
 
     override fun absoluteFileSize(path: String): Long {
-        val file = normalizeAbsolute(path)
+        val file = normalizeRemoteAbsolute(path)
         return pool.use(id, config, retry = true) { connection ->
             connection.sftp { it.requireFile(file, path).size }
         }
     }
 
     override fun exportAbsoluteFile(path: String, outputStream: OutputStream) {
-        val file = normalizeAbsolute(path)
+        val file = normalizeRemoteAbsolute(path)
         pool.use(id, config, retry = false) { connection ->
             connection.sftp { it.export(file, path, outputStream) }
         }
     }
 
     override fun writeAbsoluteText(path: String, text: String, overwrite: Boolean): WorkspaceFileEntry {
-        val file = normalizeAbsolute(path)
+        val file = normalizeRemoteAbsolute(path)
         return pool.use(id, config, retry = false) { connection ->
             connection.sftp { sftp ->
                 sftp.writeBytesAtomic(file, text.toByteArray(Charsets.UTF_8), overwrite, path)
@@ -160,25 +160,32 @@ class SshWorkspaceBackend(
         timeoutMillis: Long,
         stdin: ByteArray?,
     ): WorkspaceCommandResult {
-        val workingDir = normalizeAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, cwd))
         return pool.use(id, config, retry = false) { connection ->
             connection.ensureDir(workspaceDir)
-            // 远程登录 shell 不一定是 POSIX shell, 统一交给探测到的 shell 执行;
-            // 命令通过位置参数传入, eval "$2" 对命令文本只求值一次
-            val remoteCommand = listOf(
-                "env",
-                "CI=true",
-                "NO_COLOR=1",
-                "PAGER=cat",
-                connection.shell,
-                "-l",
-                "-c",
-                "cd -- \"\$1\" && eval \"\$2\"",
-                "rikkahub",
-                workingDir,
-                command,
-            ).joinToString(" ") { it.shellQuote() }
-            connection.exec(remoteCommand, timeoutMillis, stdin)
+            if (connection.remoteOs == SshRemoteOs.WINDOWS) {
+                // cmd.exe：路径用盘符形式，cd /d 允许跨盘符；命令用位置参数传入避免再解析一次
+                val workingDir = toShellPath(normalizeRemoteAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, cwd)))
+                val batch = "cd /d \"%~1\" 2>nul & ($command)"
+                connection.exec("cmd.exe /d /s /c \"$batch\" \"$workingDir\"", timeoutMillis, stdin)
+            } else {
+                val workingDir = normalizeAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, cwd))
+                // 远程登录 shell 不一定是 POSIX shell, 统一交给探测到的 shell 执行;
+                // 命令通过位置参数传入, eval "$2" 对命令文本只求值一次
+                val remoteCommand = listOf(
+                    "env",
+                    "CI=true",
+                    "NO_COLOR=1",
+                    "PAGER=cat",
+                    connection.shell,
+                    "-l",
+                    "-c",
+                    "cd -- \"\$1\" && eval \"\$2\"",
+                    "rikkahub",
+                    workingDir,
+                    command,
+                ).joinToString(" ") { it.shellQuote() }
+                connection.exec(remoteCommand, timeoutMillis, stdin)
+            }
         }
     }
 
@@ -186,14 +193,18 @@ class SshWorkspaceBackend(
     fun openShell(columns: Int, rows: Int): SshShell =
         pool.openShell(id, config) { connection, onClose ->
             connection.ensureDir(workspaceDir)
-            // 外层交给探测到的 POSIX shell 解析, 再 exec 用户自己的登录 shell ($SHELL 缺失时退回探测结果)
-            val remoteCommand = listOf(
-                connection.shell,
-                "-c",
-                "cd -- \"\$1\"; exec \"\${SHELL:-\$0}\" -l",
-                connection.shell,
-                workspaceDir,
-            ).joinToString(" ") { it.shellQuote() }
+            val remoteCommand = if (connection.remoteOs == SshRemoteOs.WINDOWS) {
+                "cmd.exe /d"
+            } else {
+                // 外层交给探测到的 POSIX shell 解析, 再 exec 用户自己的登录 shell ($SHELL 缺失时退回探测结果)
+                listOf(
+                    connection.shell,
+                    "-c",
+                    "cd -- \"\$1\"; exec \"\${SHELL:-\$0}\" -l",
+                    connection.shell,
+                    workspaceDir,
+                ).joinToString(" ") { it.shellQuote() }
+            }
             connection.openShell(remoteCommand, columns, rows, onClose)
         }
 
@@ -210,9 +221,13 @@ class SshWorkspaceBackend(
     }
 
     private fun resolve(area: WorkspaceStorageArea, path: String): String {
+        // AI 可能直接给盘符绝对路径（C:\x），此时不再拼工作目录
+        if (isWindowsRemotePath(path)) {
+            return normalizeWindowsAbsolute(path)
+        }
         val root = areaRoot(area)
         val relative = path.replace('\\', '/').trim().trimStart('/')
-        val resolved = normalizeAbsolute(if (relative.isEmpty()) root else "$root/$relative")
+        val resolved = normalizeRemoteAbsolute(if (relative.isEmpty()) root else "$root/$relative")
         require(root == "/" || resolved == root || resolved.startsWith("$root/")) {
             "Path escapes workspace root: $path"
         }
@@ -227,10 +242,17 @@ class SshWorkspaceBackend(
 
         /** 不需要连接即可得到的目录约定, 供界面展示路径使用 */
         fun layoutOf(remoteDir: String): WorkspaceLayout {
-            val workspaceDir = normalizeAbsolute(remoteDir)
+            val workspaceDir = normalizeRemoteAbsolute(remoteDir)
+            // Windows 远端没有 /tmp；临时目录放到工作区所在盘符下的 Windows\Temp
+            val tempRoot = if (isWindowsRemotePath(workspaceDir)) {
+                val drive = workspaceDir.trimStart('/').substringBefore('/')
+                "/$drive/Windows/Temp"
+            } else {
+                "/tmp"
+            }
             return WorkspaceLayout(
                 workspaceDir = workspaceDir,
-                writableRoots = listOf(workspaceDir, "/tmp"),
+                writableRoots = listOf(workspaceDir, tempRoot),
             )
         }
     }

@@ -41,6 +41,7 @@ import me.rerere.workspace.ssh.SshJumpHostConfig
 import me.rerere.workspace.ssh.SshProbeResult
 import me.rerere.workspace.ssh.SshShell
 import me.rerere.workspace.ssh.SshWorkspaceBackend
+import me.rerere.workspace.ssh.isWindowsRemotePath
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -694,7 +695,8 @@ class WorkspaceRepository(
     private suspend fun sshBackend(workspace: WorkspaceEntity): SshWorkspaceBackend {
         var settings = workspace.sshSettings() ?: error("SSH 配置不存在")
         val jump = settings.jumpHost
-        val resolveRemoteDir = !settings.remoteDir.trim().startsWith("/")
+        val resolveRemoteDir = !settings.remoteDir.trim().startsWith("/") &&
+            !isWindowsRemotePath(settings.remoteDir)
         if (
             settings.hostKey == null ||
             (jump != null && jump.hostKey == null) ||

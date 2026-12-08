@@ -17,6 +17,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -88,6 +89,8 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    // 加号先选类型：本地沙箱 / SSH 远程
+    var showTypeSheet by rememberSaveable { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<WorkspaceEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<WorkspaceEntity?>(null) }
     val cancelledMessage = stringResource(R.string.workspace_page_declared_cancelled, "%s")
@@ -155,7 +158,7 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddDialog = true }) {
+            FloatingActionButton(onClick = { showTypeSheet = true }) {
                 Icon(HugeIcons.Add01, contentDescription = null)
             }
         },
@@ -169,13 +172,6 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
         ) {
             item {
                 CardGroup {
-                    item(
-                        onClick = { navController.navigate(Screen.WorkspaceSshEditor(null)) },
-                        headlineContent = { Text(stringResource(R.string.workspace_ssh_editor_title_new)) },
-                        supportingContent = { Text(stringResource(R.string.workspace_ssh_editor_connection)) },
-                        leadingContent = { CardGroupIcon(HugeIcons.CloudServer) },
-                        trailingContent = { CardGroupIcon(HugeIcons.ArrowRight01) },
-                    )
                     item(
                         onClick = { navController.navigate(Screen.SshKey) },
                         headlineContent = { Text(stringResource(R.string.ssh_key_page_title)) },
@@ -204,6 +200,36 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
                     onRename = { editTarget = workspace },
                     onDelete = { deleteTarget = workspace },
                     onOpen = { navController.navigate(Screen.WorkspaceDetail(workspace.id)) },
+                )
+            }
+        }
+    }
+
+    if (showTypeSheet) {
+        ModalBottomSheet(onDismissRequest = { showTypeSheet = false }) {
+            CardGroup(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                title = { Text(stringResource(R.string.workspace_page_create)) },
+            ) {
+                item(
+                    onClick = {
+                        showTypeSheet = false
+                        showAddDialog = true
+                    },
+                    headlineContent = { Text(stringResource(R.string.workspace_page_type_local)) },
+                    supportingContent = { Text(stringResource(R.string.workspace_page_type_local_desc)) },
+                    leadingContent = { CardGroupIcon(HugeIcons.FolderCode) },
+                )
+                item(
+                    onClick = {
+                        showTypeSheet = false
+                        navController.navigate(Screen.WorkspaceSshEditor(null))
+                    },
+                    headlineContent = { Text(stringResource(R.string.workspace_page_type_ssh)) },
+                    supportingContent = { Text(stringResource(R.string.workspace_page_type_ssh_desc)) },
+                    leadingContent = { CardGroupIcon(HugeIcons.CloudServer) },
                 )
             }
         }
