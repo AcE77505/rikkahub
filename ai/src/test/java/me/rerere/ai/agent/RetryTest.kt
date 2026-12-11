@@ -6,6 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import me.rerere.ai.util.HttpException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,6 +85,54 @@ class RetryTest {
             assertEquals("应重试: $message", "ok", result.getOrNull())
             assertEquals(2, calls)
         }
+    }
+
+    @Test
+    fun `cloudflare 524 is retried from status code even when body has no number`() = runTest {
+        // Cloudflare 的 524 响应体是 HTML 错误页，解析后文案里可能一个数字都没有，
+        // 只能靠 HttpException.httpCode 认出来
+        var calls = 0
+        val result = runCatching {
+            withRetry(RetryPolicy(maxRetries = 2, initialDelay = Duration.ZERO)) {
+                calls++
+                if (calls == 1) throw HttpException("an unknown error occurred", httpCode = 524)
+                "ok"
+            }
+        }
+
+        assertEquals("ok", result.getOrNull())
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `524 status is retried even when wrapped in another exception`() = runTest {
+        var calls = 0
+        val result = runCatching {
+            withRetry(RetryPolicy(maxRetries = 2, initialDelay = Duration.ZERO)) {
+                calls++
+                if (calls == 1) {
+                    throw IllegalStateException("stream failed", HttpException("HTTP 524", httpCode = 524))
+                }
+                "ok"
+            }
+        }
+
+        assertEquals("ok", result.getOrNull())
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `client errors with a status code are not retried`() = runTest {
+        var calls = 0
+        val error = runCatching {
+            withRetry(RetryPolicy(maxRetries = 3, initialDelay = Duration.ZERO)) {
+                calls++
+                throw HttpException("invalid request", httpCode = 400)
+            }
+        }.exceptionOrNull()
+
+        assertTrue(error is HttpException)
+        assertEquals(1, calls)
     }
 
     @Test

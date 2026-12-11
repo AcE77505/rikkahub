@@ -4,12 +4,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import me.rerere.ai.util.HttpException
 import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** 服务端临时故障的 HTTP 状态码：限流与网关/服务过载，通常过一会儿重试就能成功 */
-private val RETRYABLE_STATUS = Regex("""\b(429|500|502|503|504)\b""")
+private val RETRYABLE_CODES = setOf(429, 500, 502, 503, 504, 524)
+
+private val RETRYABLE_STATUS = Regex("""\b(429|500|502|503|504|524)\b""")
 
 /**
  * 判断一次失败是否值得重试。
@@ -17,9 +20,18 @@ private val RETRYABLE_STATUS = Regex("""\b(429|500|502|503|504)\b""")
  * 除了网络层的 [IOException]（连不上、超时、读到一半断开），还认服务端返回的临时状态码：
  * provider 把非 2xx 直接抛成 `Exception("Failed to get response: 429 ...")`，
  * 这类限流 / 过载错误重试即可恢复，不能当作终态直接中断对话。
+ *
+ * provider 用 [HttpException.httpCode] 带上结构化状态码时优先按它判断：
+ * Cloudflare 的 524 响应体是 HTML 错误页，解析后文案里可能一个数字都没有，
+ * 只靠文本匹配会漏掉。
  */
 internal fun isRetryableFailure(error: Throwable): Boolean {
     if (error is IOException) return true
+    generateSequence(error) { it.cause }
+        .filterIsInstance<HttpException>()
+        .mapNotNull { it.httpCode }
+        .firstOrNull { it in RETRYABLE_CODES }
+        ?.let { return true }
     val message = generateSequence(error) { it.cause }
         .mapNotNull { it.message }
         .joinToString(" ")
@@ -34,7 +46,9 @@ internal fun isRetryableFailure(error: Throwable): Boolean {
         "temporarily unavailable" in lower ||
         "bad gateway" in lower ||
         "gateway time-out" in lower ||
-        "gateway timeout" in lower
+        "gateway timeout" in lower ||
+        // Cloudflare 524（源站处理超时）的 HTML 错误页标题
+        "a timeout occurred" in lower
 }
 
 /**
