@@ -35,6 +35,9 @@ private const val MAX_OUTPUT_BYTES = 16 * 1024
 /** 终止命令后等待退出状态写回的时间, 正常情况下 kill 返回时进程已经退出 */
 private const val KILL_EXIT_WAIT_MS = 5_000L
 
+/** 用户终止命令时的最大尝试次数: 结束期间刚派生的孙进程可能漏杀, 需要再结束一次 */
+private const val KILL_ATTEMPTS = 3
+
 /** 结束通知附带的输出末尾: 最多这么多行, 且只从最后这么多字节里取 */
 private const val NOTICE_TAIL_LINES = 20
 private const val NOTICE_TAIL_BYTES = 2 * 1024L
@@ -225,8 +228,12 @@ class BackgroundShellManager(
     suspend fun stop(id: String) {
         val handle = handles[id] ?: return
         handle.stoppedByUser = true
-        terminate(handle)
-        withTimeoutOrNull(KILL_EXIT_WAIT_MS) { handle.exited.await() }
+        // 命令可能在结束期间又派生了进程, 结束不干净就再结束一次, 直到进程退出或放弃
+        repeat(KILL_ATTEMPTS) {
+            terminate(handle)
+            if (withTimeoutOrNull(KILL_EXIT_WAIT_MS) { handle.exited.await() } != null) return
+            Log.w(TAG, "stop: command still running after kill, retrying: $id")
+        }
     }
 
     /** 删除会话时终止它的所有后台命令 */

@@ -10,7 +10,8 @@ import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 
 @Dao
 interface WorkspaceDAO {
-    @Query("SELECT * FROM workspaces ORDER BY updated_at DESC")
+    /** 按创建时间固定排序：修改、声明等操作不会让列表跳动，最新创建的排在最前 */
+    @Query("SELECT * FROM workspaces ORDER BY created_at DESC, id DESC")
     fun listFlow(): Flow<List<WorkspaceEntity>>
 
     @Query("SELECT * FROM workspaces WHERE id = :id")

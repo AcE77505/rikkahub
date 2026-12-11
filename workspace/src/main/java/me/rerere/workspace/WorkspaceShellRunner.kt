@@ -141,6 +141,9 @@ const val MAX_OUTPUT_CHARS = 128 * 1024
 
 private const val POLL_INTERVAL_MILLIS = 200L
 
+/** 结束后台命令时扫描进程树的轮数: 扫描与结束之间命令可能又派生了新进程 */
+private const val KILL_TREE_ROUNDS = 2
+
 fun Process.readResult(
     context: WorkspaceShellContext,
     stdinOverride: ByteArray? = null,
@@ -205,23 +208,31 @@ fun Process.readResult(
  *
  * 命令用 `setsid` 之外的普通方式启动，因此孙进程（`sh -lc "a | b"` 里的 a/b）不在
  * [Process.destroyForcibly] 的覆盖范围内；这里按 /proc 扫一遍把子进程树一并杀掉。
+ *
+ * 扫两轮：扫描与结束之间命令可能又派生了新进程，第一轮结束后补扫一次，
+ * 否则用户点了停止命令还在跑。
  */
 internal fun Process.killProcessGroup() {
     val rootPid = pidOrNull()
     if (rootPid != null) {
-        collectDescendants(rootPid).asReversed().forEach { pid ->
-            // 子进程是同 uid 的普通进程，直接按 pid 结束即可
-            runCatching { android.os.Process.killProcess(pid.toInt()) }
-        }
+        repeat(KILL_TREE_ROUNDS) { killTree(rootPid) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // Process.destroyForcibly 从 API 26 才有；低版本先 destroy，再按 pid 兜底
             destroyForcibly()
         } else {
-            // Process.destroyForcibly 从 API 26 才有；低版本先 destroy，再按 pid 兜底
             destroy()
             runCatching { android.os.Process.killProcess(rootPid.toInt()) }
         }
     } else {
         destroy()
+    }
+}
+
+/** 结束 [rootPid] 及其全部后代进程，先杀子进程再杀父进程 */
+private fun killTree(rootPid: Long) {
+    collectDescendants(rootPid).asReversed().forEach { pid ->
+        // 子进程是同 uid 的普通进程，直接按 pid 结束即可
+        runCatching { android.os.Process.killProcess(pid.toInt()) }
     }
 }
 
