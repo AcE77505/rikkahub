@@ -251,15 +251,10 @@ fun ChatPage(
         return newParts
     }
 
+    // 处理传入的 files 和 text 参数，和草稿的先后由 VM 决定；
+    // 文件仍由 buildShareParts 落盘（含文档附件与失败提示），这里只交出构建器
     LaunchedEffect(files, text) {
-        if (files.isNotEmpty()) {
-            inputState.messageContent = buildShareParts(files)
-        }
-        text?.base64Decode()?.let { decodedText ->
-            if (decodedText.isNotEmpty()) {
-                inputState.setMessageText(decodedText)
-            }
-        }
+        vm.applyIncomingContent(files, text?.base64Decode()) { uris -> buildShareParts(uris) }
     }
 
     // 分享进来时若栈顶就是本对话，RouteActivity 会把内容投递到 ShareDraftInbox 指向本会话；
@@ -597,7 +592,7 @@ private fun ChatPageContent(
                     vm.selectMessageNode(newNode.id, newNode.selectIndex)
                 },
                 onClickSuggestion = { suggestion ->
-                    inputState.editingMessage = null
+                    inputState.exitEditing()
                     inputState.setMessageText(suggestion)
                 },
                 onTranslate = { message, locale ->
