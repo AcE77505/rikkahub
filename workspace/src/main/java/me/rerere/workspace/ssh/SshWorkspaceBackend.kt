@@ -33,6 +33,9 @@ class SshWorkspaceBackend(
 
     private val workspaceDir = layout.workspaceDir
 
+    private fun isWindowsRemote(connection: SshConnection): Boolean =
+        isWindowsRemote(config.remoteDir, connection.remoteOs)
+
     override fun shell(): String = pool.use(id, config, retry = true) { it.shell }
 
     override fun listFiles(area: WorkspaceStorageArea, path: String): List<WorkspaceFileEntry> {
@@ -162,11 +165,9 @@ class SshWorkspaceBackend(
     ): WorkspaceCommandResult {
         return pool.use(id, config, retry = false) { connection ->
             connection.ensureDir(workspaceDir)
-            if (connection.remoteOs == SshRemoteOs.WINDOWS) {
-                // cmd.exe：路径用盘符形式，cd /d 允许跨盘符；命令用位置参数传入避免再解析一次
+            if (isWindowsRemote(connection)) {
                 val workingDir = toShellPath(normalizeRemoteAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, cwd)))
-                val batch = "cd /d \"%~1\" 2>nul & ($command)"
-                connection.exec("cmd.exe /d /s /c \"$batch\" \"$workingDir\"", timeoutMillis, stdin)
+                connection.exec(windowsCommandLine(workingDir, command), timeoutMillis, stdin)
             } else {
                 val workingDir = normalizeAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, cwd))
                 // 远程登录 shell 不一定是 POSIX shell, 统一交给探测到的 shell 执行;
@@ -193,7 +194,7 @@ class SshWorkspaceBackend(
     fun openShell(columns: Int, rows: Int): SshShell =
         pool.openShell(id, config) { connection, onClose ->
             connection.ensureDir(workspaceDir)
-            val remoteCommand = if (connection.remoteOs == SshRemoteOs.WINDOWS) {
+            val remoteCommand = if (isWindowsRemote(connection)) {
                 "cmd.exe /d"
             } else {
                 // 外层交给探测到的 POSIX shell 解析, 再 exec 用户自己的登录 shell ($SHELL 缺失时退回探测结果)

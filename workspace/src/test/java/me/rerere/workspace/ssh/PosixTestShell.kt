@@ -78,6 +78,12 @@ internal object PosixTestShell {
             rawCommand: String,
             parsedElements: List<String>?,
         ): List<String> {
+            // 生产端用 `cmd /c ver` 探测 Windows 远端。这台测试服务器代表 POSIX 远端,
+            // 但宿主可能就是 Windows, sh.exe 下 cmd.exe 真的能跑, 会让探测误判成 Windows;
+            // 所以按真实 POSIX 机器上「没有 cmd」的行为回失败。
+            if (rawCommand.trim() == "cmd /c ver") {
+                return listOf(checkNotNull(executable) { "No POSIX sh" }, "-c", "echo 'cmd: not found' >&2; exit 127")
+            }
             var cmd = rawCommand
             if (virtualRoot != null && realRoot != null && virtualRoot != realRoot) {
                 cmd = cmd.replace(virtualRoot, realRoot)

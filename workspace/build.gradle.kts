@@ -19,6 +19,12 @@ android {
             version = "3.22.1"
         }
     }
+
+    testOptions {
+        // SSH 后端会打 android.util.Log; 单测跑在 JVM 上, 不做 Android 桩类会抛
+        // "Method i in android.util.Log not mocked"
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

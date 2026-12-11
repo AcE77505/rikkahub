@@ -1,5 +1,6 @@
 package me.rerere.workspace.ssh
 
+import android.util.Log
 import com.jcraft.jsch.Channel
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelSftp
@@ -211,25 +212,29 @@ internal class SshConnection private constructor(
     /**
      * 探测远端操作系统。
      *
-     * 先问 `uname -s`（POSIX），拿不到再问 `cmd /c ver`（Windows OpenSSH）。
+     * 先问 `cmd /c ver`（Windows OpenSSH），拿不到再问 `uname -s`（POSIX）。
+     *
+     * 顺序不能反：Windows 上装了 Git for Windows / Cygwin 时 PATH 里有 `uname.exe`，
+     * `uname -s` 会成功并输出 `MINGW64_NT-10.0`（不含 "Windows" 字样），先问 uname 就会把这个
+     * Windows 远端误判成 POSIX，命令被包成 `'env' ... 'cmd.exe' -l -c ...` 发过去，
+     * cmd 只会回「'env' 不是内部或外部命令」。
      * 两边都失败时按 POSIX 处理，与上游行为一致。
      */
     private fun detectRemoteOs(): SshRemoteOs {
-        val uname = runCatching { exec("uname -s", SHELL_DETECT_TIMEOUT_MS) }.getOrNull()
-        if (uname != null && uname.exitCode == 0) {
-            val text = uname.stdout.trim()
-            // Windows 上通常没有 uname；有（如 git-bash 在 PATH 里）也不该当作 POSIX 远端
-            if (text.isNotEmpty() && !text.contains("Windows", ignoreCase = true) &&
-                uname.stderr.isBlank()
-            ) {
-                return SshRemoteOs.POSIX
-            }
-        }
-        val ver = runCatching { exec("cmd /c ver", SHELL_DETECT_TIMEOUT_MS) }.getOrNull()
-        if (ver != null && (ver.stdout + ver.stderr).contains("Windows", ignoreCase = true)) {
-            return SshRemoteOs.WINDOWS
-        }
-        return SshRemoteOs.POSIX
+        val ver = runCatching { exec("cmd /c ver", SHELL_DETECT_TIMEOUT_MS) }
+        val uname = runCatching { exec("uname -s", SHELL_DETECT_TIMEOUT_MS) }
+        val os = classifyRemoteOs(
+            unameOutput = uname.getOrNull()?.takeIf { it.exitCode == 0 }?.let { it.stdout to it.stderr },
+            verOutput = ver.getOrNull()?.stdout,
+        )
+        // 判错 OS 的后果很隐蔽（命令照样发出去，只是 cmd 里一句句报错），把原始探测结果记下来便于排查
+        Log.i(
+            TAG,
+            "remote OS probe: os=$os, " +
+                "ver=${ver.fold({ "exit=${it.exitCode} out=${it.stdout.trim()}" }, { "failed: ${it.message}" })}, " +
+                "uname=${uname.fold({ "exit=${it.exitCode} out=${it.stdout.trim()}" }, { "failed: ${it.message}" })}",
+        )
+        return os
     }
 
     private fun detectShell(): String {
@@ -247,6 +252,7 @@ internal class SshConnection private constructor(
         private const val KEEPALIVE_COUNT_MAX = 3
         private const val EXEC_POLL_INTERVAL_MS = 20L
         private const val SHELL_DETECT_TIMEOUT_MS = 15_000L
+        private const val TAG = "SshConnection"
         private const val TERMINAL_TYPE = "xterm-256color"
 
         // RFC 4254 的 PTY 模式编码: 开启 IUTF8 (RFC 8160 opcode 42), 让行编辑按 UTF-8 字符退格; 以 TTY_OP_END 结尾
