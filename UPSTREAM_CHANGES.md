@@ -88,7 +88,7 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 - **不用 Keystore**：私钥是 `files/ssh/id_ed25519` 明文文件，`ssh_config.encryptedPrivateKey` 存明文。
 - **主机指纹首次自动接受**，之后变化即拒绝（不用弹窗确认）。
 - **支持跳板机**（`SshJumpHostConfig`）。
-- **Windows 远端**：`uname -s` 失败后探测 `cmd /c ver`，Windows 走 `cmd.exe`，路径用 `C:/...` 形式。
+- **Windows 远端**：先探测 `cmd /c ver`（避免 Git for Windows 的 `uname` 把 Windows 判成 POSIX），Windows 走 `cmd.exe`，路径用 `C:/...` 形式。
 - **AI 可直接写文件**：用 SFTP 临时文件 + rename 原子写，避免断线留下残缺文件。
 
 ### 2.3 功能模块
@@ -145,6 +145,10 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 | 28 | 11-28 | 插话功能与日志诊断 | `Steer`、`ConversationInbox`、插话投递链路诊断 |
 | 29 | 12-01 | 加回 Linux(PRoot) 工作区（PR #3） | `WorkspaceBackend`、`LocalWorkspaceBackend`、`HostWorkspaceBackend`、`ProotShellRunner`、`libproot` |
 | 30 | 12-08 | SSH 迁移到上游 JSch 实现（PR #4） | `SshConnectionPool`、`SshWorkspaceBackend`、原子写、`SshRemoteOs` |
+| 31 | 12-09 | Windows 远端 `ssh_shell` 失效修复 | `detectRemoteOs`、`classifyRemoteOs`、`windowsCommandLine`、`%~1` |
+| 32 | 12-10 | 更新提示收起为一行、关闭状态改为进程级；复制消息带上工具调用 | `UpdateCard`、`dismissedVersions`、`toMarkdown` |
+| 33 | 12-11 | HTTP 524（Cloudflare 源站超时）纳入自动重试，非 JSON 错误体也保留状态码 | `isRetryableFailure`、`HttpException.httpCode`、`toHttpException` |
+| 34 | 12-11 | MCP 详情页「启用」开关改为即时写回，关闭后已开的对话立即失去该服务器工具 | `SettingMcpDetailPage`、`onEnableChange`、`McpCommonOptions.enable`、`reconcile` |
 
 ---
 
@@ -196,6 +200,7 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 - **助手预设**：`presetMessages` 是无分组时的兼容来源，新数据用 `presetMessageGroups`；`presetGroupId` 只影响本次创建。有效系统提示词一律走 `effectiveSystemPrompt()`。
 - **assistant_config**：只允许改其他助手；`update_assistant` 的数组字段是 upsert，只有 `replace_*` 才清空；长文本走本地文件路径传递。
 - **su 与工具链**：`$PREFIX/su-shim/su` 必须排在工具链 `bin` 之前，否则 `su -c '复合命令'` 会命中 termex 的包装脚本。`SU_COMMAND` / `SU_ARGUMENTS` 继续注入，`su2` 依赖它们。
+- **MCP 开关语义**：服务器「启用」（`McpCommonOptions.enable`）与单个工具开关（`McpTool.enable`）在任何模式下都是硬条件，动态工具只放宽「会话抽屉里选没选」（`includeAll`）。设置 → MCP 详情页的「启用」必须即时写回设置，不能只改页面草稿等「保存」；名称/请求头才走保存。详见历史第 34 节。
 
 ### 4.7 消息里的路径链接
 

@@ -142,6 +142,23 @@ fun SettingMcpDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
             type = ToastType.Success
         )
     }
+    // 启用开关立即写回设置：关闭后 McpManager 会马上断开该服务器，下一轮也不会再把它的工具
+    // 下发给模型。名称和请求头仍走保存，避免边输入边触发重连。
+    val onEnableChange = { enabled: Boolean ->
+        vm.updateSettings { latest ->
+            latest.copy(
+                mcpServers = latest.mcpServers.map { server ->
+                    if (server.id == id) {
+                        server.clone(commonOptions = server.commonOptions.copy(enable = enabled))
+                    } else {
+                        server
+                    }
+                }
+            )
+        }
+        // 草稿没有跟随设置更新；不同步会让开关显示回旧状态
+        draft = draft.clone(commonOptions = draft.commonOptions.copy(enable = enabled))
+    }
     val onDelete = {
         vm.updateSettings { latest ->
             latest.copy(mcpServers = latest.mcpServers.filter { it.id != id })
@@ -214,6 +231,7 @@ fun SettingMcpDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                         McpBasicSettingsTab(
                             draft = draft,
                             onEdit = { draft = it },
+                            onEnableChange = onEnableChange,
                             onSave = onSave,
                             onDelete = onDelete,
                         )
@@ -235,6 +253,7 @@ fun SettingMcpDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
 private fun McpBasicSettingsTab(
     draft: McpServerConfig,
     onEdit: (McpServerConfig) -> Unit,
+    onEnableChange: (Boolean) -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -250,6 +269,7 @@ private fun McpBasicSettingsTab(
         McpCommonOptionsConfigure(
             config = draft,
             update = onEdit,
+            onEnableChange = onEnableChange,
             modifier = Modifier.floatingToolbarVerticalNestedScroll(
                 expanded = expanded,
                 onExpand = { expanded = true },
@@ -322,6 +342,7 @@ private fun McpBasicSettingsTab(
 private fun McpCommonOptionsConfigure(
     config: McpServerConfig,
     update: (McpServerConfig) -> Unit,
+    onEnableChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -350,19 +371,8 @@ private fun McpCommonOptionsConfigure(
                 Spacer(Modifier.weight(1f))
                 Switch(
                     checked = config.commonOptions.enable,
-                    onCheckedChange = { enabled ->
-                        update(
-                            when (config) {
-                                is McpServerConfig.SseTransportServer -> config.copy(
-                                    commonOptions = config.commonOptions.copy(enable = enabled)
-                                )
-
-                                is McpServerConfig.StreamableHTTPServer -> config.copy(
-                                    commonOptions = config.commonOptions.copy(enable = enabled)
-                                )
-                            }
-                        )
-                    }
+                    // 立即写回设置，关掉后当前会话马上失去这台服务器的工具
+                    onCheckedChange = onEnableChange,
                 )
             }
         }

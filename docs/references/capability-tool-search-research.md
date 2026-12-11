@@ -350,6 +350,13 @@ Pass an exact tool name if you already know it; otherwise pass short keywords.
   - 对齐 Reasonix 的做法：它也是把 provider 可见的 `mcp__*` 全部移出，只留 `use_capability` 代理。
 - `always_loaded`：通配符白名单（`*` 与 `?`），命中的工具即使属于 MCP 也保持常驻。
   技能工具（`view_skill`、`export_skill`）始终在此名单内。
+- **动态工具只放宽「会话里选没选」**：`McpManager.getAllAvailableTools` 的过滤条件是
+  `server.commonOptions.enable && (includeAll || server.id in assistant.mcpServers)`。
+  `includeAll` 来自动态工具开关；服务器「启用」和单个工具开关（`McpTool.enable`）在任何模式下
+  都是硬条件。因此在设置 → MCP 里关掉某台服务器，已开过它的对话也会立刻失去这些工具
+  （`McpSessionRegistry.reconcile` 会移除 session 并关闭连接）。
+  - 详情页「启用」开关必须即时写回设置，不能只改页面草稿等「保存」，否则关闭不生效
+    （见 `settings-catalog.md` 的 MCP 详情一节）。
 - 曾经实现过的字节阈值（`defer_threshold`，默认 400，照 Open WebUI）已废弃。
 
 ### 5.7 实施顺序

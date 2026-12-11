@@ -1605,3 +1605,285 @@ rename(tmpPath, targetPath)   // 同一文件系统内原子替换
 - **凭据为明文**：不用 Keystore 意味着 `ssh_config` 里的私钥是明文，备份包里 `files/ssh/` 也是明文；导出备份时需提示用户妥善保管。
 - **`SshRunner` 被裁剪**：连接 / 执行 / 文件读写方法已删除，只保留密钥管理与命令模板渲染；`WorkspaceRepository` 的 SSH 分支改走 `SshWorkspaceBackend`。
 - **原子写的 rename 回退**：极少数 SFTP 实现不支持 rename，此时会退回直接写并记警告日志，该路径仍有截断风险。
+
+---
+
+## 31. Windows 远端 ssh_shell 失效修复（2026-12-09）
+
+用户从对话导出里发现：连 Windows 远端（`77505@192.168.1.20:55567`）时，`ssh_shell` 每次都回
+`'env' 不是内部或外部命令`；单独命令（`echo hello` / `ver` / `whoami`）返回 exitCode 1 且 stdout 为空，
+只有带 `&` 的链式命令才「看起来能用」，输出末尾还多一个单引号。文件类工具（`ssh_read_file` /
+`ssh_write_file`）正常。
+
+### 31.1 根因（两条独立缺陷叠加）
+
+1. **OS 探测误判**。`detectRemoteOs()` 先问 `uname -s`，只在输出里含 `Windows` 时才排除 POSIX。
+   该机器 PATH 里有 Git for Windows 的 `uname.exe`，`uname -s` 成功返回 `MINGW64_NT-10.0-22000`，
+   于是 Windows 远端被判成 POSIX，`executeCommand` 走进 POSIX 分支，发出
+   `'env' 'CI=true' ... 'cmd.exe' -l -c 'cd -- "$1" && eval "$2"' ...`：
+   cmd 不认识 `env` → 报错；`'echo hello'` 被 cmd 当成「程序名带引号」的字面命令 → exitCode 1、
+   stdout 为空；而 `'echo ok & whoami & echo %date%'` 里带 `&`，cmd 照样按分隔符拆开执行 ——
+   这正是「只有 `&` 链能用」和「末尾多一个 `'`」的来源。
+2. **Windows 命令行拼装错误**。即便判定正确，原来的
+   `cmd.exe /d /s /c "cd /d \"%~1\" 2>nul & ($command)" "$workingDir"` 仍然坏：
+   - `%~1` 只在**批处理文件**里展开，`cmd /c` 的命令行里是字面量，`cd /d "%~1"` 必然失败，
+     命令实际跑在 sshd 的默认目录；
+   - 位置参数与内层引号在 `/s` 下解析混乱；
+   - `(命令)` 包裹会让命令里出现 `)` 时报「此时不应有 )」。
+
+用 `CreateProcess(模拟 sshd 的 cmd /c)` 在真机复现确认：现状写法 exitCode 1、
+`此时不应有 " "C:/Users/77505。`；新写法把 `echo hello` / `whoami` / `ver` / `echo ok & whoami` /
+`C:/Program Files` 工作目录 / `echo ok & whoami & echo %date%` 全部跑通（exitCode 0、输出正确、无多余引号）。
+
+### 31.2 改动
+
+| 文件 | 改动 |
+|---|---|
+| `ssh/SshConnection.kt` | `detectRemoteOs()` 改为「先 `cmd /c ver`，再 `uname -s`」，结论交给纯函数 `classifyRemoteOs`；并把原始探测结果打进日志（判错 OS 的后果很隐蔽） |
+| `ssh/SshRemotePath.kt` | 新增 `classifyRemoteOs(unameOutput, verOutput)`；新增 `isWindowsRemote(remoteDir, detectedOs)`（**路径形态优先**）；新增 `windowsCommandLine(workingDir, command)` |
+| `ssh/SshWorkspaceBackend.kt` | Windows 分支改调 `windowsCommandLine`，判据改走 `isWindowsRemote` |
+| `workspace/build.gradle.kts` | 打开 `testOptions.unitTests.isReturnDefaultValues`（JVM 单测里 `android.util.Log` 不 mock 会抛） |
+| `ssh/SshRemoteCommandTest.kt`（新） | 9 个单测：探测优先级、失败回退、路径优先判据、命令行引号/`%~1`/括号/空格路径 |
+| `ssh/PosixTestShell.kt` | 测试服务器把 `cmd /c ver` 按「命令不存在」失败返回，否则 Windows 宿主上 `sh.exe` 真能跑 `cmd.exe`，会把这台 POSIX 测试服务器判成 Windows |
+
+### 31.2.1 第二轮：真机复测仍失败的修正
+
+第一轮只改了探测顺序，用户装包复测后现象**完全没变**（`env` 报错照旧、单命令仍 exitCode 1）。
+
+排查确认 APK 里确实是新代码（dex 中 `cd /d ""` 存在、`%~1` 已消失），说明命令根本没走 Windows 分支 ——
+即 `remoteOs` 在运行时仍是 POSIX。`detectRemoteOs` 用 `runCatching` 包着两条探测命令，
+任何一步抛异常都会被吞掉并退回 POSIX，这条逃生路径不可见、也不该成为正确性的唯一依据。
+
+改为**路径形态优先**：Windows 工作区的 `remoteDir` 必然是盘符或 UNC 路径，
+`isWindowsRemotePath()` 不依赖任何远端命令，且与 SFTP 侧 `layoutOf` / `resolve` 用的是同一判据 ——
+这正好解释了为什么「文件工具一直正常、命令却全挂」。探测结果只在路径看不出来时兜底。
+
+### 31.2.2 第三轮：路径形态判据本身漏掉了 SFTP 形式
+
+第二轮复测失败，日志给出决定性证据：
+
+```
+remote OS probe: os=POSIX, ver=exit=1 out=, uname=exit=1 out=
+```
+
+`cmd /c ver` 与 `uname -s` 在目标机上**都** exit=1、输出为空（sshd 的默认 shell 既不是 cmd
+也不是 sh）。于是判定完全落在路径形态上，而它同样没命中 —— `remoteDir` 实际存的是
+**`/C:/Users/77505`**（OpenSSH for Windows 的 SFTP 形式，带前导斜杠），
+而正则写的是 `^[A-Za-z]:[/\\]`，锚定在开头，漏掉了前导斜杠。
+
+修法（两处必须同时改）：
+
+1. `WINDOWS_DRIVE_PATH` 改为 `^/?[A-Za-z]:[/\\]`，认带前导斜杠的盘符形式。
+2. `normalizeWindowsAbsolute` 改为**跟随输入**保留前导斜杠，否则 `/C:/Users/77505` 会被
+   改写成 `C:/Users/77505`，把原本正常的 SFTP 路径弄坏；给 cmd 用的盘符形式由
+   `toShellPath` 单独剥掉前导斜杠（UNC 的 `//server/share` 保持原样）。
+
+第 2 点不止是洁癖，实测过：`cd /d "/C:/Users/77505"` **不报错但也不切换**（静默失败，
+命令跑在 sshd 的默认目录，`cd` 回显的是 `C:/Users/77505/AppData/Local/Temp/...`），
+所以剥前导斜杠是必需的。
+
+### 31.2.3 第四轮：SFTP 写非 C 盘失败（`normalizeWindowsAbsolute` 形式不统一）
+
+用户反馈 AI 能读 C 盘、写 C 盘，但写 D 盘只能「先写 C 盘再移动」。
+
+用 JSch 2.28.8 直连本机 OpenSSH for Windows 实测（`remoteDir = /C:/Users/77505`）：
+
+```
+put("D:/x")   → SSH_FX_NO_SUCH_FILE
+put("/D:/x")  → OK，落到 /D:/
+realpath("C:/Users/77505") → /C:/Users/77505/C:/Users/77505   ← 双重拼接
+```
+
+JSch **不会**自动补前导斜杠，`"D:/x"` 被当相对路径拼到 `pwd()` 之后。而当时
+`normalizeWindowsAbsolute` 是「跟随输入」：`resolve()` 收到 AI 给的 `D:/x`，
+输入不带斜杠就产出 `D:/x`，于是 `mkdirs("D:/x")` 内部补斜杠在 D 盘建了目录，
+`put("D:/x")` 却写到 `C:/Users/me/D:/x`（不存在）→ 失败。
+C 盘之所以正常，是因为 `remoteDir` 恰好存成 `/C:/Users/77505`（带斜杠），全链路一致。
+
+修法：`normalizeWindowsAbsolute` 不再跟随输入，**一律产出 `/X:/...` 的 SFTP 绝对形式**；
+cmd 需要的盘符形式由 `toShellPath` 剥掉。这样两条分支（AI 直接给盘符路径、相对路径拼到
+`remoteDir`）产出的形式一致。
+
+排查弯路记一笔：先用 paramiko 测，`put("D:/x")` 却成功了——paramiko 会自动补斜杠，
+不能代表 JSch 的行为。换成项目实际使用的 JSch 才复现。
+
+### 31.3 验证
+
+| 命令 | 结果 |
+|---|---|
+| `:workspace:testDebugUnitTest` | 60 个测试全部通过（含新增 12 个），13 个按平台跳过 |
+| `spotlessApply` | 通过 |
+| `assembleGithubRelease` | 通过（R8 / lintVital / baseline profile 均正常，无新增告警） |
+
+第一轮（只改探测顺序）、第二轮（路径形态优先但正则漏了前导斜杠）都真机复测失败，见 31.2.1 / 31.2.2；
+第三轮修正后需再次安装确认。排查时看日志里 `remote OS probe: os=...` 与 `remoteDir` 形态是否一致。
+
+---
+
+## 32. 更新提示与消息复制（2026-12-10）
+
+### 32.1 更新提示收起为一行
+
+`UpdateCard` 原先在侧栏抽屉里直接把整段 `changelog` 用 `MarkdownBlock` 渲染出来（最多 200dp），
+占掉侧栏很大一块。「新版本发现」是个低频提示，不需要常驻大段内容。
+
+改为收起状态只有一行「New version found x.y.z」+ 关闭按钮，点整行才弹出原有的详情底部弹窗
+（版本号、发布日期、changelog、下载项），与上游原版「点开才看详情」的交互一致。
+
+### 32.2 关闭状态改为进程级（修 Activity 变化后重复提示）
+
+原实现：
+
+```kotlin
+var dismissed by remember { mutableStateOf(false) }
+```
+
+`remember` 只活在单个 composition 里。`ChatVM` 随 Activity 重建而重建
+（旋转、深色模式切换、分屏、从后台回来），侧栏也会重新组合，`dismissed` 随之丢失，
+于是用户已经关掉的更新提示又冒出来。
+
+修法：把关闭状态放到 `UpdateChecker`（Koin `single`，进程级）：
+
+- `dismissedVersions: StateFlow<Set<String>>` + `dismissVersion()` + `clearDismissedVersions()`
+- `UpdateCard` 通过 `vm.dismissedUpdateVersions` 订阅，按版本号判断
+- 按版本号而非布尔值记录：关掉 3.5.0 后若出现 3.6.0 仍会提示
+
+生命周期因此是「关一次 → 直到应用进程重启前都不再提示」。设置页的「立即恢复更新提示」
+会调用 `clearDismissedVersions()`，避免恢复后卡片仍被旧记录挡住，只能重启才生效。
+
+### 32.3 复制消息带上工具调用
+
+复制按钮走 `UIMessage.toText()`，它只拼 `UIMessagePart.Text`，工具调用被静默丢掉，
+于是「导出里有工具调用、复制出来没有」。
+
+新增 `UIMessage.toMarkdown(includeReasoning)`（`utils/MessageMarkdown.kt`），
+把导出 `buildMarkdownExport` 里逐 part 的渲染逻辑抽出来，导出与复制共用：
+工具名、Call ID、Input JSON、Output 全部进剪贴板，推理默认包含（与导出默认一致）。
+导出函数因此从 145 行缩到约 20 行。
+
+`toText()` 语义保持不变——它被摘要、记忆整理、翻译、子代理等十几处内部逻辑复用。
+
+复制面板的预览也改用同一个渲染，否则「只有工具调用、没有正文」的消息会误报「没有可复制的文本」。
+
+### 32.4 验证
+
+| 命令 | 结果 |
+|---|---|
+| `:app:testGithubDebugUnitTest --tests "me.rerere.rikkahub.utils.*"` | 76 个通过（含新增 6 个） |
+| `:workspace:testDebugUnitTest` | 60 个通过 |
+| `spotlessApply` | 通过 |
+| `assembleGithubRelease` | 通过 |
+
+新增测试：`UpdateCheckerDismissTest`（关闭状态跨多次读取保持、按版本区分）、
+`MessageMarkdownTest`（工具调用出现在文本里、推理开关、纯文本不变）。
+
+注：`SettingsStoreTest` / `ProviderAccountManagerTest` 在 Windows 上有既有的 DataStore
+`atomicMoveTo` 失败（文档 30.6 节记录过），与本次改动无关。
+---
+
+## 33. HTTP 524 纳入自动重试（2026-12-11）
+
+### 33.1 只加状态码是不够的
+
+前一版给 `isRetryableFailure` 加了 429/5xx 等状态码识别，但只在异常**文案**里匹配数字
+（`Regex("""\b(429|500|502|503|504)\b""")`）。把 524 加进这个正则看似就完事了，实际无效：
+
+Cloudflare 的 524（源站处理超时）返回的是**HTML 错误页**，不是 JSON。四个 provider 的
+`onFailure` 里原来都是：
+
+```kotlin
+val bodyElement = Json.parseToJsonElement(bodyRaw)   // HTML 在这里抛异常
+exception = bodyElement.parseErrorDetail(response.code)
+// ...
+} catch (e: Throwable) {
+    Log.w(TAG, "onFailure: failed to parse from $bodyRaw")   // response.code 就此丢失
+}
+```
+
+`Json.parseToJsonElement` 对 HTML 抛异常，直接落进 catch，`response.code` 一个字节都没留下来，
+重试判定看到的仍是一条普通 `Throwable`。所以必须让**状态码在解析失败时也不丢**。
+
+### 33.2 改法
+
+1. `ErrorParser.kt` 新增 `String?.toHttpException(httpCode)`：
+   - 能当 JSON 解析 → 走原 `parseErrorDetail`，保留 provider 的错误结构；
+   - 解析失败 → 退回 `rawErrorBody`，剥掉 HTML 标签、压缩空白、截断到 160 字符，并带上
+     `(HTTP 524)` 后缀；
+   - 响应体为空 → 返回 `null`，调用方保留原异常（连接层的 `IOException` 本身可重试，
+     不能被一个没有状态码的新异常覆盖掉）。
+2. 四处 `onFailure`（openai 的 ChatCompletions/Response、claude、google）统一改成
+   `exception = bodyRaw.toHttpException(response?.code) ?: exception`，删掉各自的 try/catch 解析分支。
+3. `isRetryableFailure` 先走结构化判断：遍历 cause 链找 `HttpException.httpCode`，
+   命中 `RETRYABLE_CODES`（429/500/502/503/504/**524**）即重试；再退回原有的文案匹配，
+   正则补上 524，并加 "a timeout occurred" 这条 524 错误页特有的措辞兜底。
+
+### 33.3 副作用
+
+`HttpException` 现在也用于「响应体不是 JSON」的情况，界面文案会变成 HTML 页标题的纯文本
+（如 `... 524: A timeout occurred (HTTP 524)`），比之前只显示 `failed to parse` 更有信息量。
+
+### 33.4 验证
+
+| 命令 | 结果 |
+|---|---|
+| `:ai:testDebugUnitTest --tests RetryTest --tests ErrorParserTest` | 16 个通过（新增 5 个） |
+| `spotlessCheck` | 见下文 |
+
+新增测试覆盖：纯状态码 524（文案无数字）、524 包在别的原因里、400 不重试、
+HTML 错误页保住状态码、空响应体返回 null、JSON 仍走结构化解析。
+
+按要求本次未跑 APK 构建。
+
+---
+
+## 34. MCP 详情页「启用」开关即时生效（2026-12-11）
+
+### 34.1 现象
+
+开启「动态工具」后，在设置 → MCP 详情页关掉某台服务器的「启用」开关，
+已经使用过该服务器的对话仍能连上、仍能调用它的工具。
+
+### 34.2 排查结论
+
+下发与连接链路本来就是对的：
+
+- `McpManager.init` 订阅 `settingsFlow.mcpServers`，变化后走 `McpSessionRegistry.reconcile`；
+- `reconcile` 把 `enable == false` 的服务器从 `sessions` 移除、`closeSession` 并清状态；
+- 下一轮 `runTurn` → `ChatRequestFactory.createContext` → `ChatToolFactory.createDynamicTools`
+  → `McpManager.getAllAvailableTools`，过滤条件是
+  `server.commonOptions.enable && (includeAll || server.id in assistant.mcpServers)`。
+  动态工具只让 `includeAll` 为真（忽略会话抽屉选择），**不绕过 `enable`**。
+
+真正的问题在 UI：详情页把 `enable` / `name` / `headers` 都只写进页面内的 `draft`，
+要按底部悬浮工具栏的「保存」才提交；离开页面时草稿静默丢弃、也没有未保存提示。
+而同页 Tools 标签下的工具开关却是立即写回设置的。两种交互混在一起，
+用户以为「开关一关就生效」，实际什么都没提交。
+
+### 34.3 改法
+
+只改 `SettingMcpDetailPage.kt`：
+
+- 新增 `onEnableChange(Boolean)`：直接 `vm.updateSettings`，按 id 找到服务器并用
+  `server.clone(commonOptions = server.commonOptions.copy(enable = enabled))` 合并，
+  这样不会覆盖后台同步刚写回的工具列表与 OAuth 状态；
+- 同步页面 `draft` 的 `enable`，否则开关会显示回旧状态；
+- `name` / `headers` 仍走「保存」，避免边输入名字边触发重连。
+
+`McpBasicSettingsTab` 与 `McpCommonOptionsConfigure` 各增加一个 `onEnableChange` 参数，
+开关的 `onCheckedChange` 由内联 `copy` 改为调用它。
+
+### 34.4 行为变化
+
+- 关闭服务器：`reconcile` 立即断开并移除 session，当前与后续对话都不再拿到该服务器的工具。
+- 关闭后若仍有该服务器未执行的工具调用，`callTool` 返回
+  `MCP client ... is not connected` 的文本给模型，不会静默成功。
+- 打开服务器：立即触发连接与工具同步，无需再点保存。
+
+### 34.5 验证
+
+| 命令 | 结果 |
+|---|---|
+| `:app:compileGithubDebugKotlin` | 通过 |
+| `spotlessCheck` | 通过 |
+
+本次为纯 Compose 状态/回调改动，该页面无既有单测；未跑 APK 构建与设备实测。

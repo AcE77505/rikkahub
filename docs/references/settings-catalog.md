@@ -373,6 +373,23 @@
 | 添加一个即可开始使用 | 空态提示 | `setting_mcp_page_add_one_to_get_started` |
 | 导入MCP服务器 | 入口 → 导入配置 | `setting_mcp_page_import_title` |
 
+### MCP 详情（`SettingMcpDetailPage.kt`）
+
+两个 Tab：基础设置、工具。保存时机不统一，改这块时要保持：
+
+| 设置项 | 类型 | 生效时机 | 字段 / key |
+|---|---|---|---|
+| 启用 | 开关 | **即时写回** | `McpCommonOptions.enable`，`setting_mcp_page_enable` |
+| 名称 | 输入 | 点「保存」 | `McpCommonOptions.name`，`setting_mcp_page_name` |
+| 请求头 | 输入列表 | 点「保存」 | `McpCommonOptions.headers` |
+| 单个工具启用 / 需审批 | 开关 | **即时写回** | `McpTool.enable` / `McpTool.needsApproval` |
+| 删除服务器 | 动作 | 即时 | — |
+
+- 「启用」不跟「保存」走：它决定连接是否建立，用户关掉后应当立刻生效。名称/请求头仍走保存，
+  否则边输入边触发重连。
+- 服务器「启用」是**唯一不受动态工具影响的筛选条件**；动态工具开启时只放宽会话抽屉里的选择，
+  详情页的工具开关也仍然生效（见 `capability-tool-search-research.md` 5.6）。
+
 ### 媒体生成（`SettingMediaPage.kt`）
 
 **提供商**
