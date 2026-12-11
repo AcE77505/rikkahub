@@ -31,7 +31,8 @@ fun navigateToChatPage(
 }
 
 fun Context.copyMessageToClipboard(message: UIMessage) {
-    this.writeClipboardText(message.withoutInternalPathLinks().toText())
+    // 与导出共用同一套渲染，工具调用（名称、Call ID、输入、输出）也会进剪贴板
+    this.writeClipboardText(message.withoutInternalPathLinks().toMarkdown())
 }
 
 private val ALLOWED_MIME_TYPES = setOf(

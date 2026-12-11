@@ -258,6 +258,11 @@ class ChatVM(
             UiState.Loading,
         )
 
+    /** 本次运行中用户关掉过更新提示的版本号，Activity 重建后依然有效 */
+    val dismissedUpdateVersions = updateChecker.dismissedVersions
+
+    fun dismissUpdate(version: String) = updateChecker.dismissVersion(version)
+
     /**
      * 处理消息发送
      *

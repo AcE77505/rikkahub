@@ -7,12 +7,15 @@ import android.widget.Toast
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.rerere.common.http.await
@@ -28,6 +31,27 @@ class UpdateChecker(
     appScope: AppScope,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * 用户本次运行中关掉过更新提示的版本号集合。
+     *
+     * 放在这里而不是 Compose 的 `remember`：`remember` 只活在单个 composition 里，
+     * Activity 重建（旋转、深色模式切换、分屏）或侧栏重新进入都会重置，
+     * 于是关掉过的更新提示又冒出来。进程级状态才能做到「关一次，重启应用前都不再提示」。
+     */
+    private val _dismissedVersions = MutableStateFlow<Set<String>>(emptySet())
+
+    val dismissedVersions: StateFlow<Set<String>> = _dismissedVersions.asStateFlow()
+
+    /** 记录用户关掉了 [version] 的提示 */
+    fun dismissVersion(version: String) {
+        _dismissedVersions.update { it + version }
+    }
+
+    /** 清空本次运行的关闭记录；设置页「立即恢复更新提示」时调用 */
+    fun clearDismissedVersions() {
+        _dismissedVersions.value = emptySet()
+    }
 
     val updateState: StateFlow<UiState<UpdateInfo>> = checkUpdate().stateIn(
         scope = appScope,

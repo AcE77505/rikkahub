@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.navigation3.runtime.NavKey
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.utils.stripInternalPathLinks
+import me.rerere.rikkahub.utils.toMarkdown
 import me.rerere.rikkahub.utils.withoutInternalPathLinks
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -407,135 +408,8 @@ private fun buildMarkdownExport(
     messages.filterNot { it.isNoticeOnly }.forEach { message ->
         val role = if (message.role == MessageRole.USER) "**User**" else "**Assistant**"
         append("$role · *${message.createdAt.toJavaLocalDateTime().toLocalString()}*:\n\n")
-        message.parts.forEach { part ->
-            when (part) {
-                is UIMessagePart.Text -> {
-                    append(stripInternalPathLinks(part.text))
-                    appendLine()
-                }
-
-                is UIMessagePart.Image -> {
-                    append("![Image](${part.encodeBase64().getOrNull()?.base64})")
-                    appendLine()
-                }
-
-                is UIMessagePart.Reasoning -> {
-                    if (!options.includeReasoning) return@forEach
-                    part.reasoning.lines()
-                        .filter { it.isNotBlank() }
-                        .forEach {
-                            append("> $it")
-                            appendLine()
-                        }
-                    appendLine()
-                }
-
-                is UIMessagePart.Tool -> {
-                    append("**Tool**: `${part.toolName}`")
-                    appendLine()
-                    if (part.toolCallId.isNotBlank()) {
-                        append("- Call ID: `${part.toolCallId}`")
-                        appendLine()
-                    }
-
-                    append("Input:")
-                    appendLine()
-                    append("```json")
-                    appendLine()
-                    append(JsonInstantPretty.encodeToString(part.inputAsJson()))
-                    appendLine()
-                    append("```")
-                    appendLine()
-
-                    if (part.output.isNotEmpty()) {
-                        append("Output:")
-                        appendLine()
-                        part.output.forEach { outputPart ->
-                            when (outputPart) {
-                                is UIMessagePart.Text -> {
-                                    append("```text")
-                                    appendLine()
-                                    append(stripInternalPathLinks(outputPart.text))
-                                    appendLine()
-                                    append("```")
-                                    appendLine()
-                                }
-
-                                is UIMessagePart.Reasoning -> {
-                                    outputPart.reasoning.lines()
-                                        .filter { it.isNotBlank() }
-                                        .forEach {
-                                            append("> $it")
-                                            appendLine()
-                                        }
-                                }
-
-                                is UIMessagePart.Image -> {
-                                    append("![Tool Image](${outputPart.encodeBase64().getOrNull()?.base64})")
-                                    appendLine()
-                                }
-
-                                is UIMessagePart.Document -> {
-                                    append("[Document: ${outputPart.fileName}](${outputPart.url})")
-                                    appendLine()
-                                }
-
-                                is UIMessagePart.Video -> {
-                                    append("[Video](${outputPart.url})")
-                                    appendLine()
-                                }
-
-                                is UIMessagePart.Audio -> {
-                                    append("[Audio](${outputPart.url})")
-                                    appendLine()
-                                }
-
-                                else -> {}
-                            }
-                        }
-                    }
-                    appendLine()
-                }
-
-                is UIMessagePart.Steer -> {
-                    // 插话是用户在中途说的话，按用户内容导出
-                    appendLine("> **Interjection**")
-                    part.parts.forEach { inner ->
-                        when (inner) {
-                            is UIMessagePart.Text -> {
-                                append(stripInternalPathLinks(inner.text))
-                                appendLine()
-                            }
-
-                            is UIMessagePart.Image -> {
-                                append("![Image](${inner.encodeBase64().getOrNull()?.base64})")
-                                appendLine()
-                            }
-
-                            is UIMessagePart.Document -> {
-                                append("[Document: ${inner.fileName}](${inner.url})")
-                                appendLine()
-                            }
-
-                            is UIMessagePart.Video -> {
-                                append("[Video](${inner.url})")
-                                appendLine()
-                            }
-
-                            is UIMessagePart.Audio -> {
-                                append("[Audio](${inner.url})")
-                                appendLine()
-                            }
-
-                            else -> {}
-                        }
-                    }
-                    appendLine()
-                }
-
-                else -> {}
-            }
-        }
+        // 单条消息的渲染与「复制消息」共用，保证剪贴板内容与导出文件一致
+        append(message.toMarkdown(includeReasoning = options.includeReasoning))
         appendLine()
         append("---")
         appendLine()

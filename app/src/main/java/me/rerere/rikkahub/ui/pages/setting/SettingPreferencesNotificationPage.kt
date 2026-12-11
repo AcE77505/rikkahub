@@ -45,9 +45,11 @@ import me.rerere.rikkahub.ui.components.ui.permission.PermissionNotification
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.utils.UpdateChecker
 import me.rerere.rikkahub.utils.plus
 import me.rerere.rikkahub.utils.toLocalDateTime
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 private val UPDATE_PAUSE_DAY_OPTIONS = listOf(7, 14, 21)
 private const val MILLIS_PER_DAY = 24 * 60 * 60 * 1_000L
@@ -58,6 +60,10 @@ fun SettingPreferencesNotificationPage(vm: SettingVM = koinViewModel()) {
     var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
     var showUpdatePauseDialog by remember { mutableStateOf(false) }
     var selectedUpdatePauseDays by remember { mutableStateOf(UPDATE_PAUSE_DAY_OPTIONS.first()) }
+
+    // 卡片上的「关闭」是进程内记忆；设置页恢复更新提示时要一起清掉，
+    // 否则恢复后卡片仍然不显示，用户只能重启应用
+    val updateChecker: UpdateChecker = koinInject()
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -216,6 +222,7 @@ fun SettingPreferencesNotificationPage(vm: SettingVM = koinViewModel()) {
                                 updateDisplaySetting(
                                     displaySetting.copy(updateCheckDisabledUntilEpochMillis = 0L)
                                 )
+                                updateChecker.clearDismissedVersions()
                                 showUpdatePauseDialog = false
                             },
                             modifier = Modifier.fillMaxWidth(),
