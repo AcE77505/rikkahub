@@ -11,6 +11,8 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.DEFAULT_SEARCH_TOOLS_DESCRIPTION
+import me.rerere.rikkahub.data.ai.tools.DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT
 import me.rerere.rikkahub.utils.JsonInstant
 
 /** 两个入口工具的名字；模型侧与提示词里都用这两个 */
@@ -35,21 +37,11 @@ internal fun createDynamicToolEntries(
 private fun createSearchToolsTool(dynamic: DynamicTools, overlays: PromptOverlays): Tool = Tool(
     name = SEARCH_TOOLS_NAME,
     // 提示词要写清触发条件：模型只有在知道自己可能缺工具时才会来搜
-    description = overlays.description(SEARCH_TOOLS_NAME) ?: """
-        Discover additional tools that are not listed in this session.
-        Use this when:
-        - the user asks for something that the current tools cannot do
-        - the task involves files, shell commands, external services, or MCP
-        - the request is vague and you need to know what is available before answering
-        Pass an exact tool name if you already know it; otherwise pass short keywords.
-        Results must be invoked through $CALL_TOOL_NAME.
-        Only if a call to an MCP tool actually fails because its server cannot be connected, tell the user it
-        cannot be connected and suggest refreshing that server in Settings → MCP. Do not claim a server is
-        unreachable before you have tried to call it.
-    """.trimIndent(),
+    description = overlays.description(SEARCH_TOOLS_NAME) ?: DEFAULT_SEARCH_TOOLS_DESCRIPTION,
+    // 默认注入「未知工具先检索」规则，与设置页展示的默认值同源
     systemPrompt = overlays.systemPrompt(SEARCH_TOOLS_NAME)?.let { custom ->
         { _, _ -> custom }
-    } ?: { _, _ -> "" },
+    } ?: { _, _ -> DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT },
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {

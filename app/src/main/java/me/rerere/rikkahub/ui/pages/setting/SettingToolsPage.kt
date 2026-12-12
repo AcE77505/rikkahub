@@ -65,6 +65,8 @@ import me.rerere.rikkahub.data.ai.tools.WorkspaceToolDefaultApprovals
 import me.rerere.rikkahub.data.ai.tools.resolveWorkspaceToolApproval
 import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
 import me.rerere.rikkahub.data.datastore.PathOpenPreference
+import me.rerere.rikkahub.data.datastore.ReadFileOverflowBehavior
+import me.rerere.rikkahub.data.datastore.READ_FILE_LIMIT_BYTES_OPTIONS
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -112,6 +114,8 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var approvalDialogVisible by rememberSaveable { mutableStateOf(false) }
     var overtimeDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var readLimitDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var readOverflowDialogVisible by rememberSaveable { mutableStateOf(false) }
     var backgroundLimitDialogVisible by rememberSaveable { mutableStateOf(false) }
     var alwaysLoadedDialogVisible by rememberSaveable { mutableStateOf(false) }
 
@@ -342,8 +346,49 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
                         toolNames = listOf("shell", "shell_output", "shell_kill"),
                         recommended = quickStartMode,
                     )
-                    // 以下都是命令执行的从属配置：父开关关掉时置灰保留，避免卡片突然消失
+                    // 读取文件的大小上限与超限行为：没有读文件工具时置灰保留
                     val dimmed = Modifier.alpha(0.38f)
+                    item(
+                        onClick = if (readEnabled) {
+                            { readLimitDialogVisible = true }
+                        } else null,
+                        modifier = if (readEnabled) Modifier else dimmed,
+                        supportingContent = { Text(stringResource(R.string.setting_tools_read_limit_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_tools_read_limit)) },
+                        trailingContent = {
+                            if (readEnabled) {
+                                Text(
+                                    text = settings.readFileLimitBytes.takeIf { it >= 0 }
+                                        ?.let { formatReadLimit(it) }
+                                        ?: stringResource(R.string.setting_tools_read_limit_unlimited),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                    )
+                    item(
+                        onClick = if (readEnabled) {
+                            { readOverflowDialogVisible = true }
+                        } else null,
+                        modifier = if (readEnabled) Modifier else dimmed,
+                        supportingContent = { Text(stringResource(R.string.setting_tools_read_overflow_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_tools_read_overflow)) },
+                        trailingContent = {
+                            if (readEnabled) {
+                                Text(
+                                    text = if (settings.readFileOverflowBehavior == ReadFileOverflowBehavior.TRUNCATE) {
+                                        stringResource(R.string.setting_tools_read_overflow_truncate_short)
+                                    } else {
+                                        stringResource(R.string.setting_tools_read_overflow_report_short)
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                    )
+                    // 以下都是命令执行的从属配置：父开关关掉时置灰保留，避免卡片突然消失
                     item(
                         onClick = if (shellEnabled) {
                             { overtimeDialogVisible = true }
@@ -591,6 +636,29 @@ fun SettingToolsPage(vm: SettingVM = koinViewModel(), quickStartMode: Boolean = 
         )
     }
 
+    if (readLimitDialogVisible) {
+        ReadLimitDialog(
+            selected = settings.readFileLimitBytes,
+            onSelect = { bytes ->
+                vm.updateSettings { it.copy(readFileLimitBytes = bytes) }
+                readLimitDialogVisible = false
+            },
+            onDismiss = { readLimitDialogVisible = false },
+        )
+    }
+
+    if (readOverflowDialogVisible) {
+        ReadOverflowDialog(
+            selected = settings.readFileOverflowBehavior,
+            limitBytes = settings.readFileLimitBytes,
+            onSelect = { behavior ->
+                vm.updateSettings { it.copy(readFileOverflowBehavior = behavior) }
+                readOverflowDialogVisible = false
+            },
+            onDismiss = { readOverflowDialogVisible = false },
+        )
+    }
+
     if (backgroundLimitDialogVisible) {
         BackgroundLimitDialog(
             selected = settings.shellBackgroundMaxRunning,
@@ -800,6 +868,131 @@ private fun OvertimeValue(seconds: Int?) {
             ?: stringResource(R.string.setting_tools_overtime_unlimited),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+/** 读取文件大小上限的展示文本 */
+@Composable
+private fun formatReadLimit(bytes: Long): String =
+    stringResource(R.string.setting_tools_read_limit_value, formatReadLimitLabel(bytes))
+
+/** 字节数转成 128KB / 1MB 这种展示形式 */
+private fun formatReadLimitLabel(bytes: Long): String = when {
+    bytes < 0 -> "∞"
+    bytes >= 1024 * 1024 && bytes % (1024 * 1024) == 0L -> "${bytes / 1024 / 1024}MB"
+    bytes >= 1024 && bytes % 1024 == 0L -> "${bytes / 1024}KB"
+    else -> "$bytes B"
+}
+
+/** 阈值选择弹窗：单选，复用 CardGroup + RadioButton 的既有写法 */
+@Composable
+private fun ReadLimitDialog(
+    selected: Long,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setting_tools_read_limit)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.setting_tools_read_limit_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CardGroup(modifier = Modifier.selectableGroup()) {
+                    READ_FILE_LIMIT_BYTES_OPTIONS.forEach { bytes ->
+                        val isSelected = selected == bytes
+                        item(
+                            onClick = { onSelect(bytes) },
+                            modifier = Modifier.semantics {
+                                role = Role.RadioButton
+                                this.selected = isSelected
+                            },
+                            headlineContent = {
+                                Text(
+                                    bytes.takeIf { it >= 0 }
+                                        ?.let { formatReadLimitLabel(it) }
+                                        ?: stringResource(R.string.setting_tools_read_limit_unlimited)
+                                )
+                            },
+                            leadingContent = { RadioButton(selected = isSelected, onClick = null) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+}
+
+/** 超限行为选择弹窗；「截断」选项里带上当前上限，说明会发送多少内容 */
+@Composable
+private fun ReadOverflowDialog(
+    selected: ReadFileOverflowBehavior,
+    limitBytes: Long,
+    onSelect: (ReadFileOverflowBehavior) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val limitLabel = if (limitBytes >= 0) formatReadLimitLabel(limitBytes) else "∞"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setting_tools_read_overflow)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.setting_tools_read_overflow_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CardGroup(modifier = Modifier.selectableGroup()) {
+                    ReadFileOverflowBehavior.entries.forEach { behavior ->
+                        val isSelected = selected == behavior
+                        item(
+                            onClick = { onSelect(behavior) },
+                            modifier = Modifier.semantics {
+                                role = Role.RadioButton
+                                this.selected = isSelected
+                            },
+                            headlineContent = {
+                                Text(
+                                    when (behavior) {
+                                        ReadFileOverflowBehavior.REPORT_ONLY ->
+                                            stringResource(R.string.setting_tools_read_overflow_report)
+                                        ReadFileOverflowBehavior.TRUNCATE ->
+                                            stringResource(R.string.setting_tools_read_overflow_truncate, limitLabel)
+                                    }
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    when (behavior) {
+                                        ReadFileOverflowBehavior.REPORT_ONLY ->
+                                            stringResource(R.string.setting_tools_read_overflow_report_desc)
+                                        ReadFileOverflowBehavior.TRUNCATE ->
+                                            stringResource(R.string.setting_tools_read_overflow_truncate_desc)
+                                    }
+                                )
+                            },
+                            leadingContent = { RadioButton(selected = isSelected, onClick = null) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
     )
 }
 

@@ -34,6 +34,28 @@ import kotlin.uuid.Uuid
 /** 命令超时提示阈值的默认值（秒） */
 const val DEFAULT_SHELL_OVERTIME_SECONDS = 30
 
+/** `read_file` 单个文件的上限默认值（字节）：128 KiB */
+const val DEFAULT_READ_FILE_LIMIT_BYTES = 128 * 1024
+
+/** `read_file` 文件大小上限的可选档位（字节）；-1 表示不限制 */
+val READ_FILE_LIMIT_BYTES_OPTIONS: List<Long> = listOf(
+    128L * 1024,
+    256L * 1024,
+    512L * 1024,
+    1024L * 1024,
+    -1L,
+)
+
+/** 文件超过上限时的处理方式 */
+@Serializable
+enum class ReadFileOverflowBehavior {
+    /** 不读取内容，只回报这是大文件及其大小 */
+    REPORT_ONLY,
+
+    /** 发送前 N 字节的内容，并注明已截断 */
+    TRUNCATE,
+}
+
 /**
  * 默认开启的本地工具。
  *
@@ -124,6 +146,10 @@ data class Settings(
     val subAgentMaxConcurrency: Int = 3,
     // 命令超时提示阈值（秒），null 表示无限制：既不提示也不自动停止
     val shellOvertimeSeconds: Int? = DEFAULT_SHELL_OVERTIME_SECONDS,
+    // read_file 可读的单个文件上限（字节）；-1 表示不限制
+    val readFileLimitBytes: Long = DEFAULT_READ_FILE_LIMIT_BYTES.toLong(),
+    // 文件超过上限时怎么处理：只回报大小，或截断后发送前 N 字节
+    val readFileOverflowBehavior: ReadFileOverflowBehavior = ReadFileOverflowBehavior.REPORT_ONLY,
     // 超过阈值后是否自动停止命令；关闭时只提示、命令继续执行
     val shellAutoStopOnOvertime: Boolean = false,
     // 允许 AI 把长命令放到后台运行

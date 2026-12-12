@@ -1887,3 +1887,122 @@ HTML 错误页保住状态码、空响应体返回 null、JSON 仍走结构化�
 | `spotlessCheck` | 通过 |
 
 本次为纯 Compose 状态/回调改动，该页面无既有单测；未跑 APK 构建与设备实测。
+
+---
+
+## 35. `read_file` 增加读取大小上限与超限处理（2026-12-12）
+
+### 35.1 动机
+
+`read_file` 原先只有一个硬编码的 8MB 上限（`MAX_READ_FILE_BYTES`），超限直接抛错。
+用户既不能调低（省 token）也不能调高，且图片与文本走同一条判断，体验割裂。
+现在把它做成设置项，三套工作区（本地、Linux/PRoot、SSH）共用同一份配置。
+
+### 35.2 新增设置
+
+| 字段 / key | 类型 | 说明 |
+|---|---|---|
+| `readFileLimitBytes` / `read_file_limit_bytes` | `Long` | 单个文件上限，默认 128 KiB，`-1` 表示不限制 |
+| `readFileOverflowBehavior` / `read_file_overflow_behavior` | 枚举 | `REPORT_ONLY`（默认）只回报大小；`TRUNCATE` 发送前 N 字节 |
+
+- 档位常量 `READ_FILE_LIMIT_BYTES_OPTIONS`：128K / 256K / 512K / 1M / 不限制。
+- 在本轮修改中移除了 2MB、4MB、8MB 三档，因为 8MB 与硬上限重复，中间的档位没有实际使用场景。
+- `SettingsFields` 里的枚举解码对认不出的值回落到 `REPORT_ONLY`，避免旧备份反序列化失败。
+
+### 35.3 行为
+
+- 文本未超上限：照旧返回全文；仍受 8MB 这条不可调的保护线约束（防 OOM）。
+- 文本超上限且 `REPORT_ONLY`：返回 `omitted=true` + `sizeBytes` + 一句提示。
+- 文本超上限且 `TRUNCATE`：返回 `text` + `truncated=true` + `totalBytes`。
+- 图片是二进制，截断无意义：超限一律只回报大小。
+- 远端（SSH）读取改用 `head -c N -- <path>` 只取前缀，避免把大文件整个拉回本地；
+  不再走 `backend.readText`，因为后者有独立的 512KB 上限，会把用户调高的阈值卡住。
+
+### 35.4 改动文件
+
+| 文件 | 改动 |
+|---|---|
+| `data/datastore/Settings.kt` | 新增常量、档位列表、`ReadFileOverflowBehavior` 枚举与两个字段 |
+| `data/datastore/SettingsFields.kt` | 两个字段的编解码 |
+| `data/datastore/PreferencesStore.kt` | `longPreferencesKey` / `stringPreferencesKey` |
+| `data/ai/tools/WorkspaceTools.kt` | `ReadOutcome`、`readTextPrefix`、`readRemoteTextPrefix`、描述文案 |
+| `data/ai/tools/local/LocalTools.kt` | 三处 `WorkspaceToolContext` 传入新字段 |
+| `ui/pages/setting/SettingToolsPage.kt` | 两个选项 `item` 与对应弹窗 |
+| `ui/pages/setting/SettingSearchIndex.kt` | 两条搜索索引 |
+| `res/values*/strings.xml` | 12 条字符串 |
+
+### 35.5 验证
+
+| 命令 | 结果 |
+|---|---|
+| `:app:compileGithubDebugKotlin` | 通过 |
+| `assembleGithubRelease` | 通过（4分36秒） |
+
+未做设备实测；该路径无既有单测。
+
+---
+
+## 36. `search_tools` 提示词与设置页同源（2026-12-12）
+
+### 36.1 问题
+
+`ToolPromptCatalog.kt` 里 `search_tools` 的 `defaultSystemPrompt` 写着动态工具最关键的两条规则：
+
+```
+- Never call a tool that is not in your tool list directly; search for it first.
+- Never tell the user a capability is unavailable before searching.
+```
+
+但这段文字**运行时从未生效**：
+
+- `TOOL_PROMPT_ENTRIES` 只被 `SettingSearchIndex` 与 `SettingToolPromptsPage` 引用，运行时没人读；
+- 真正下发的 `createSearchToolsTool` 里 `systemPrompt` 兜底是 `{ _, _ -> "" }`；
+- 设置页编辑页保存时 `withOverride(value, default)` 在相等时删除 key，所以「原样保存」也不会写入 override。
+
+结果：用户看到的是完整规则，实际下发的是空串。
+
+### 36.2 改法
+
+把两份文案抽成 `ToolPromptCatalog.kt` 里的共享常量，运行时与设置页都引用它们：
+
+| 常量 | 内容 |
+|---|---|
+| `DEFAULT_SEARCH_TOOLS_DESCRIPTION` | 触发条件；新增「用户点名了不在列表里的工具」为第一条 |
+| `DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT` | `**Dynamic tools**` 段，含「未知工具不是能力缺失」这条主规则 |
+
+`DynamicToolEntries.createSearchToolsTool`：
+
+- `description = overlays.description(...) ?: DEFAULT_SEARCH_TOOLS_DESCRIPTION`
+- `systemPrompt = overlays.systemPrompt(...) ?: { _, _ -> DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT }`
+
+### 36.3 规则内容
+
+新增的核心一条（只覆盖「模型收到未知工具名」这一场景）：
+
+```
+- A tool you were not given is not a missing capability: it is most likely in the dynamic tool
+  index. If the user names a tool, or the task needs one you do not have, call `search_tools`
+  with that exact name first, then `call_tool` with the result.
+- Only report a tool as unavailable after `search_tools` returns no match or `call_tool` actually fails.
+```
+
+`AgentLoop` 里 `Tool ${name} not found` 的裸错误文案未改（那是「模型已经调用失败」的事后路径，
+不属于本次要处理的场景）。
+
+### 36.4 验证
+
+| 命令 | 结果 |
+|---|---|
+| `:app:compileGithubDebugKotlin` | 通过 |
+| `assembleGithubRelease` | 通过 |
+
+---
+
+## 37. 调研留存：插件中心与 Android 6 兼容性（2026-12-12）
+
+两份只做调查、不改代码的文档：
+
+| 文档 | 结论 |
+|---|---|
+| `docs/plugin-center-and-dynamic-native-loading.md` | 上游无插件机制；issue #1324 仍 open。插件载体有三条路线（QuickJS / 签名 JSON / DEX）。动态加载 `.so` 只能走 `System.load()`，不能 `execve` |
+| `docs/android6-api23-compatibility.md` | 不支持 API 23。上游及绝大多数 fork 为 `minSdk 26`，本仓库 24 已是最低的 Android 分支；降到 23 的阻塞来自依赖生态 |

@@ -219,6 +219,17 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
             encode = { it ?: UNLIMITED_SHELL_OVERTIME },
             decode = { if (it < 0) null else it },
         ),
+        plain(READ_FILE_LIMIT_BYTES, Settings::readFileLimitBytes) { copy(readFileLimitBytes = it) },
+        SettingsField(
+            READ_FILE_OVERFLOW_BEHAVIOR,
+            Settings::readFileOverflowBehavior,
+            { copy(readFileOverflowBehavior = it) },
+            encode = { it.name },
+            // 认不出的值按默认的「只回报大小」处理
+            decode = { name ->
+                ReadFileOverflowBehavior.entries.find { it.name == name } ?: ReadFileOverflowBehavior.REPORT_ONLY
+            },
+        ),
         plain(SHELL_AUTO_STOP_ON_OVERTIME, Settings::shellAutoStopOnOvertime) { copy(shellAutoStopOnOvertime = it) },
         plain(SHELL_BACKGROUND_ENABLED, Settings::shellBackgroundEnabled) { copy(shellBackgroundEnabled = it) },
         plain(

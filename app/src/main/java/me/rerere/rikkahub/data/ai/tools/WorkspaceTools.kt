@@ -18,12 +18,15 @@ import me.rerere.ai.ui.DiffMetadata
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.toMetadata
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.datastore.DEFAULT_READ_FILE_LIMIT_BYTES
+import me.rerere.rikkahub.data.datastore.ReadFileOverflowBehavior
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.utils.generateUnifiedDiff
 import me.rerere.workspace.SshTarget
 import me.rerere.workspace.WorkspaceFileEntry
 import org.koin.java.KoinJavaComponent.getKoin
 import java.io.File
+import java.nio.charset.CodingErrorAction
 
 private const val MAX_READ_FILE_BYTES = 8L * 1024 * 1024
 private const val MAX_WRITE_FILE_BYTES = 2 * 1024 * 1024
@@ -94,6 +97,10 @@ data class WorkspaceToolContext(
     val backgroundShellManager: BackgroundShellManager? = null,
     /** 后台命令所属会话 */
     val conversationId: Uuid? = null,
+    /** read_file 可读的单个文件上限（字节）；-1 表示不限制 */
+    val readFileLimitBytes: Long = DEFAULT_READ_FILE_LIMIT_BYTES.toLong(),
+    /** 文件超过上限时的处理方式 */
+    val readFileOverflowBehavior: ReadFileOverflowBehavior = ReadFileOverflowBehavior.REPORT_ONLY,
 ) {
     /** 是否走远程；两个字段必须成对出现，缺一个就按本地处理 */
     val isRemote: Boolean get() = toolPrefix == SSH_TOOL_PREFIX && sshTarget != null
@@ -153,6 +160,7 @@ private fun createReadFileTool(
         Read a file. Relative paths resolve against ${context.rootDescription}.
         Absolute paths are allowed, so the skills, uploads and built-in skills folders can be read directly.
         Supports UTF-8 text files and image files (png, jpg, jpeg, gif, webp, bmp, svg, heic, heif, avif, ico).
+        ${readLimitDescription(context.readFileLimitBytes, context.readFileOverflowBehavior)}
     """.trimIndent().replace("\n", " "),
     parameters = {
         InputSchema.Obj(
@@ -163,26 +171,125 @@ private fun createReadFileTool(
     needsApproval = { context.needsApproval("read_file") },
     execute = {
         val raw = it.jsonObject.string("path") ?: error("path is required")
+        val limit = context.readFileLimitBytes
+        val behavior = context.readFileOverflowBehavior
         if (context.isRemote) {
-            readRemoteFile(context, workspaceRepository, raw)
+            readRemoteFile(context, workspaceRepository, raw, limit, behavior)
         } else {
             val file = resolveWorkspaceToolFile(context, workspaceRepository, raw)
             if (file.path.isImagePath()) {
-                readImageFile(file, raw)
+                // 图片是二进制，截断没有意义：超出上限时一律只回报大小
+                if (exceedsReadLimit(file.length(), limit)) {
+                    listOf(omittedFilePart(raw, file.length()))
+                } else {
+                    readImageFile(file, raw)
+                }
             } else {
-                val text = readToolText(file, raw)
-                listOf(
-                    UIMessagePart.Text(
-                        buildJsonObject {
-                            put("path", raw)
-                            put("text", text)
-                        }.toString()
-                    )
-                )
+                listOf(readToolTextWithLimit(file, raw, limit, behavior).toPart(raw))
             }
         }
     },
 )
+
+/** 工具描述里说明当前的大小上限与超限行为，让模型知道何时只拿到大小 */
+private fun readLimitDescription(limitBytes: Long, behavior: ReadFileOverflowBehavior): String = when {
+    limitBytes < 0 ->
+        "Files of any size can be read (a safety cap of ${MAX_READ_FILE_BYTES / 1024 / 1024}MB still applies)."
+    behavior == ReadFileOverflowBehavior.TRUNCATE ->
+        "Files larger than ${formatBytes(limitBytes)} are truncated: only the first part is returned, " +
+            "with truncated=true and totalBytes. Use the shell tool (head/tail/sed) to read the rest."
+    else ->
+        "Files larger than ${formatBytes(limitBytes)} are not read: the result reports only omitted=true " +
+            "and sizeBytes. Use the shell tool (head/tail/sed) to read their contents."
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024 * 1024 && bytes % (1024 * 1024) == 0L -> "${bytes / 1024 / 1024}MB"
+    bytes >= 1024 && bytes % 1024 == 0L -> "${bytes / 1024}KB"
+    else -> "$bytes bytes"
+}
+
+/** 本地：按上限读取文本，超限时按策略省略或截断 */
+private suspend fun readToolTextWithLimit(
+    file: File,
+    raw: String,
+    limitBytes: Long,
+    behavior: ReadFileOverflowBehavior,
+): ReadOutcome = withContext(Dispatchers.IO) {
+    require(file.exists()) { "File does not exist: $raw" }
+    require(file.isFile) { "Path is not a file: $raw" }
+    val size = file.length()
+    if (!exceedsReadLimit(size, limitBytes)) {
+        // 未超用户上限时仍受 OOM 保护线约束
+        require(size <= MAX_READ_FILE_BYTES) {
+            "File is too large to read: $raw (${size / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB). " +
+                "Use shell commands like head, tail, or grep to read parts of it."
+        }
+        return@withContext ReadOutcome.Content(file.readText(), truncated = false, totalBytes = size)
+    }
+    when (behavior) {
+        ReadFileOverflowBehavior.REPORT_ONLY -> ReadOutcome.Omitted(totalBytes = size)
+        // limitBytes 可选档位最高 1MB，读这个长度的前缀不会 OOM
+        ReadFileOverflowBehavior.TRUNCATE ->
+            ReadOutcome.Content(readTextPrefix(file, limitBytes), truncated = true, totalBytes = size)
+    }
+}
+
+/** 读前 [maxBytes] 字节并按 UTF-8 解码；末尾被切断的多字节字符直接丢弃 */
+private fun readTextPrefix(file: File, maxBytes: Long): String {
+    val bytes = file.inputStream().use { it.readNBytes(maxBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+    return decodeUtf8Prefix(bytes)
+}
+
+private fun decodeUtf8Prefix(bytes: ByteArray): String =
+    Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.IGNORE)
+        .onUnmappableCharacter(CodingErrorAction.IGNORE)
+        .decode(java.nio.ByteBuffer.wrap(bytes))
+        .toString()
+
+/** 是否超出用户设定的大小上限（负值表示不限制） */
+private fun exceedsReadLimit(size: Long, limitBytes: Long): Boolean =
+    limitBytes >= 0 && size > limitBytes
+
+/** 读取结果：要么拿到内容（可能被截断），要么只回报大小 */
+private sealed interface ReadOutcome {
+    data class Content(val text: String, val truncated: Boolean, val totalBytes: Long) : ReadOutcome
+    data class Omitted(val totalBytes: Long) : ReadOutcome
+}
+
+private fun ReadOutcome.toPart(raw: String): UIMessagePart.Text = UIMessagePart.Text(
+    buildJsonObject {
+        put("path", raw)
+        when (this@toPart) {
+            is ReadOutcome.Content -> {
+                put("text", text)
+                if (truncated) {
+                    put("truncated", true)
+                    put("totalBytes", totalBytes)
+                }
+            }
+            is ReadOutcome.Omitted -> {
+                put("omitted", true)
+                put("sizeBytes", totalBytes)
+                put("message", omittedMessage(totalBytes))
+            }
+        }
+    }.toString(),
+)
+
+private fun omittedFilePart(raw: String, sizeBytes: Long): UIMessagePart.Text = UIMessagePart.Text(
+    buildJsonObject {
+        put("path", raw)
+        put("omitted", true)
+        put("sizeBytes", sizeBytes)
+        put("message", omittedMessage(sizeBytes))
+    }.toString(),
+)
+
+private fun omittedMessage(sizeBytes: Long): String =
+    "File is large (${formatBytes(sizeBytes)}) and exceeds the configured read limit. " +
+        "Raise the limit in Settings > Tools, or use the shell tool (head/tail/sed) to read parts of it."
 
 private fun createWriteFileTool(
     context: WorkspaceToolContext,
@@ -579,22 +686,36 @@ private suspend fun readRemoteFile(
     context: WorkspaceToolContext,
     workspaceRepository: WorkspaceRepository,
     raw: String,
+    limitBytes: Long,
+    behavior: ReadFileOverflowBehavior,
 ): List<UIMessagePart> {
-    if (!raw.isImagePath()) {
-        val text = readRemoteText(context, workspaceRepository, raw)
-        return listOf(
-            UIMessagePart.Text(
-                buildJsonObject {
-                    put("path", raw)
-                    put("text", text)
-                }.toString()
-            )
-        )
-    }
     val workspaceId = context.workspaceId ?: error("SSH workspace is not configured")
     val size = workspaceRepository.fileSize(workspaceId, raw)
-    require(size <= MAX_READ_FILE_BYTES) {
-        "File is too large to read: $raw (${size / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB)."
+    if (!raw.isImagePath()) {
+        if (!exceedsReadLimit(size, limitBytes)) {
+            require(size <= MAX_READ_FILE_BYTES) {
+                "File is too large to read: $raw (${size / 1024 / 1024}MB, max ${MAX_READ_FILE_BYTES / 1024 / 1024}MB). " +
+                    "Use shell commands like head, tail, or grep to read parts of it."
+            }
+            // 走 head -c 而不是 backend.readText：后者有独立的 512KB 上限，会把用户调高的阈值卡住
+            val text = readRemoteTextPrefix(workspaceRepository, workspaceId, raw, size)
+            return listOf(ReadOutcome.Content(text, truncated = false, totalBytes = size).toPart(raw))
+        }
+        return listOf(
+            when (behavior) {
+                ReadFileOverflowBehavior.REPORT_ONLY -> ReadOutcome.Omitted(size).toPart(raw)
+                ReadFileOverflowBehavior.TRUNCATE ->
+                    ReadOutcome.Content(
+                        readRemoteTextPrefix(workspaceRepository, workspaceId, raw, limitBytes),
+                        truncated = true,
+                        totalBytes = size,
+                    ).toPart(raw)
+            }
+        )
+    }
+    // 图片是二进制，截断没有意义：超出上限时一律只回报大小
+    if (exceedsReadLimit(size, limitBytes) || size > MAX_READ_FILE_BYTES) {
+        return listOf(omittedFilePart(raw, size))
     }
     val bytes = workspaceRepository.readBytes(workspaceId, raw)
     val filesManager = getKoin().get<FilesManager>()
@@ -609,6 +730,29 @@ private suspend fun readRemoteFile(
         ),
     )
 }
+
+/** 从远端只取前 [maxBytes] 字节，避免把大文件整个拉回本地 */
+private suspend fun readRemoteTextPrefix(
+    workspaceRepository: WorkspaceRepository,
+    workspaceId: String,
+    raw: String,
+    maxBytes: Long,
+): String {
+    // head -c 读固定字节数；-- 防止以 - 开头的文件名被当成选项
+    val command = "head -c ${maxBytes.coerceAtMost(Int.MAX_VALUE.toLong())} -- ${raw.shellQuote()}"
+    val result = workspaceRepository.executeCommand(
+        id = workspaceId,
+        command = command,
+        overtimeMillis = 30_000L,
+    )
+    require(result.exitCode == 0) {
+        "Failed to read file prefix: $raw${result.stderr.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
+    }
+    return result.stdout
+}
+
+/** POSIX shell 单引号转义；workspace 模块的同名函数是 internal，这里不能直接用 */
+private fun String.shellQuote(): String = "'" + replace("'", "'\"'\"'") + "'"
 
 /** 远程写文本：内容经 stdin 一次性发过去，在远端本地落盘 */
 private suspend fun writeRemoteText(

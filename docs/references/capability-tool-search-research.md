@@ -341,6 +341,27 @@ Pass an exact tool name if you already know it; otherwise pass short keywords.
 
 路由注入是主路径，后两层是补充；三者叠加后，即便用户描述含糊，也有较高概率让相关工具出现在模型视野里。
 
+#### 实现落点（2026-12-12 修正）
+
+第三层的 description 与「不要直接调用 deferred 工具」这两条规则，原先只写在
+`ToolPromptCatalog.kt` 的 `ToolPromptEntry` 里，而运行时 `createSearchToolsTool` 的
+`systemPrompt` 兜底是空串——**设置页展示的默认值与实际下发的内容不一致，规则实际没有生效**。
+
+现在两份文案抽成共享常量：
+
+| 常量 | 用途 |
+|---|---|
+| `DEFAULT_SEARCH_TOOLS_DESCRIPTION` | 运行时的 `Tool.description`，同时作为设置页可编辑的默认值 |
+| `DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT` | 运行时的 `Tool.systemPrompt`，同时作为设置页可编辑的默认值 |
+
+要点：
+
+- 场景定义收敛为一条：**模型遇到不在工具列表里的工具，视为「在动态索引里」而不是「能力缺失」**，
+  先按名字 `search_tools`，再 `call_tool`；
+- 「工具不可用」只能在 `search_tools` 无命中或 `call_tool` 真的失败之后才下结论；
+- 设置页与运行时同源后，用户原样保存默认值不会写入 `toolSystemPromptOverrides`
+  （`withOverride` 判定相等即删除 key），行为与展示一致。
+
 ### 5.6 开关与筛选规则
 
 - 设置 → 工具 → 「动态工具」开关（默认关闭）。

@@ -801,6 +801,20 @@ fun rememberSettingSearchEntries(assistantId: Uuid): List<SettingSearchEntry> {
         ),
     )
     entries += searchEntry(
+        R.string.setting_tools_read_limit,
+        settingPath(tools, stringResource(R.string.setting_tools_group_files)),
+        Screen.SettingTools,
+        R.string.setting_tools_read_limit_desc,
+        toolNames = listOf("read_file"),
+    )
+    entries += searchEntry(
+        R.string.setting_tools_read_overflow,
+        settingPath(tools, stringResource(R.string.setting_tools_group_files)),
+        Screen.SettingTools,
+        R.string.setting_tools_read_overflow_desc,
+        toolNames = listOf("read_file"),
+    )
+    entries += searchEntry(
         R.string.setting_tools_shell_overtime_threshold,
         settingPath(tools, stringResource(R.string.setting_tools_group_files)),
         Screen.SettingTools,

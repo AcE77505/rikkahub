@@ -33,6 +33,55 @@ private fun desc(text: String): String = text.trimIndent().replace("\n", " ")
 
 private fun prompt(text: String): String = text.trimIndent()
 
+/**
+ * `search_tools` 的默认说明文字。
+ *
+ * 运行时（[DynamicToolEntries]）与「设置 → 工具提示词」共用这一份，避免两边文案漂移：
+ * 设置页里看到并编辑的默认值，就是真正发给模型的那段话。
+ */
+internal val DEFAULT_SEARCH_TOOLS_DESCRIPTION: String = """
+    Discover additional tools that are not listed in this session.
+    Use this when:
+    - the user names a tool, or the task needs a capability, that is not in your tool list
+    - the user asks for something that the current tools cannot do
+    - the task involves files, shell commands, external services, or MCP
+    - the request is vague and you need to know what is available before answering
+    Pass the exact tool name when the user named one; otherwise pass short keywords.
+    Results must be invoked through call_tool.
+    Only if a call to an MCP tool actually fails because its server cannot be connected, tell the user it
+    cannot be connected and suggest refreshing that server in Settings → MCP. Do not claim a server is
+    unreachable before you have tried to call it.
+""".trimIndent()
+
+/**
+ * `search_tools` 的默认系统提示，同样由运行时与设置页共用。
+ *
+ * 核心是场景「模型遇到不在工具列表里的工具」：不当作能力缺失，而是先按名字检索再调用——
+ * 这正是动态工具存在的意义。
+ */
+internal val DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT: String = """
+    **Dynamic tools**
+    Some tools are not sent with every request because their definitions are large. They are still
+    available: call `search_tools` with a few keywords (or an exact tool name) to get a definition,
+    then call `call_tool` with `calls=[{"tool_name": "...", "params": "{...}"}]` to run it.
+
+    - A tool you were not given is not a missing capability: it is most likely in the dynamic tool
+      index. If the user names a tool, or the task needs one you do not have, call `search_tools`
+      with that exact name first, then `call_tool` with the result.
+    - Never call a tool that is not in your tool list directly; search for it first.
+    - Never tell the user a capability is unavailable before searching.
+    - Only report a tool as unavailable after `search_tools` returns no match or `call_tool` actually fails.
+    - When the user's request is vague, search before asking questions: the right tool may already exist.
+    - Batch independent calls in one `call_tool` request; wait for results before calls that depend on them.
+    - Search results carry a status. A server marked not connected will connect on first call. A server
+      marked unavailable may still recover (for example after the user refreshes it in Settings → MCP),
+      so try the call once before concluding anything. Only report a server as unreachable after a real
+      call to it fails; never say so based on the status alone.
+    - Only after a call to an MCP tool actually fails because its server cannot be connected, tell the user
+      it cannot be connected and suggest opening Settings → MCP to refresh that server. Do not claim a server
+      is unreachable before you have tried to call it.
+""".trimIndent()
+
 internal const val OBSCURA_CLI_PROMPT_KEY = "obscura_cli"
 
 /**
@@ -343,6 +392,9 @@ internal val TOOL_PROMPT_ENTRIES: List<ToolPromptEntry> = listOf(
             Read a file. Relative paths resolve against {workspace_root}.
             Absolute paths are allowed, so the skills, uploads and built-in skills folders can be read directly.
             Supports UTF-8 text files and image files (png, jpg, jpeg, gif, webp, bmp, svg, heic, heif, avif, ico).
+            Files above the configured read limit (Settings > Tools) are not returned in full: they are either
+            reported by size only or truncated to their beginning. Use the shell tool (head/tail/sed) to read the rest.
+            The current limit and overflow behavior are appended to this description at runtime.
         """.let(::desc),
     ),
     ToolPromptEntry(
@@ -477,34 +529,8 @@ internal val TOOL_PROMPT_ENTRIES: List<ToolPromptEntry> = listOf(
     ToolPromptEntry(
         "search_tools",
         ToolPromptCategory.DYNAMIC_TOOLS,
-        defaultDescription = """
-            Discover additional tools that are not listed in this session.
-            Use this when the user asks for something the current tools cannot do, when the task
-            involves files, shell commands, external services or MCP, or when the request is vague
-            and you need to know what is available before answering.
-            Pass an exact tool name if you already know it; otherwise pass short keywords.
-            Results must be invoked through call_tool.
-        """.let(::desc),
-        defaultSystemPrompt = prompt(
-            """
-            **Dynamic tools**
-            Some tools are not sent with every request because their definitions are large. They are still
-            available: call `search_tools` with a few keywords (or an exact tool name) to get a definition,
-            then call `call_tool` with `calls=[{"tool_name": "...", "params": "{...}"}]` to run it.
-
-            - Never call a tool that is not in your tool list directly; search for it first.
-            - Never tell the user a capability is unavailable before searching.
-            - When the user's request is vague, search before asking questions: the right tool may already exist.
-            - Batch independent calls in one `call_tool` request; wait for results before calls that depend on them.
-            - Search results carry a status. A server marked not connected will connect on first call. A server
-              marked unavailable may still recover (for example after the user refreshes it in Settings → MCP),
-              so try the call once before concluding anything. Only report a server as unreachable after a real
-              call to it fails; never say so based on the status alone.
-            - Only after a call to an MCP tool actually fails because its server cannot be connected, tell the user
-              it cannot be connected and suggest opening Settings → MCP to refresh that server. Do not claim a server
-              is unreachable before you have tried to call it.
-            """
-        ),
+        defaultDescription = DEFAULT_SEARCH_TOOLS_DESCRIPTION.let(::desc),
+        defaultSystemPrompt = DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT,
     ),
     ToolPromptEntry(
         "call_tool",

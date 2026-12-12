@@ -149,6 +149,9 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 | 32 | 12-10 | 更新提示收起为一行、关闭状态改为进程级；复制消息带上工具调用 | `UpdateCard`、`dismissedVersions`、`toMarkdown` |
 | 33 | 12-11 | HTTP 524（Cloudflare 源站超时）纳入自动重试，非 JSON 错误体也保留状态码 | `isRetryableFailure`、`HttpException.httpCode`、`toHttpException` |
 | 34 | 12-11 | MCP 详情页「启用」开关改为即时写回，关闭后已开的对话立即失去该服务器工具 | `SettingMcpDetailPage`、`onEnableChange`、`McpCommonOptions.enable`、`reconcile` |
+| 35 | 12-12 | `read_file` 增加读取大小上限与超限处理，三套工作区共用 | `readFileLimitBytes`、`ReadFileOverflowBehavior`、`setting_tools_read_limit` |
+| 36 | 12-12 | 修正 `search_tools` 提示词：运行时与设置页同源，「未知工具先检索」真正生效 | `DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT`、`DynamicToolEntries`、`ToolPromptCatalog` |
+| 37 | 12-12 | 调研留存：插件中心与动态加载 `.so`、Android 6（API 23）兼容性 | `plugin-center-and-dynamic-native-loading.md`、`android6-api23-compatibility.md` |
 
 ---
 
@@ -201,6 +204,8 @@ git merge-tree --write-tree --merge-base=<commit>^ HEAD <commit> | grep CONFLICT
 - **assistant_config**：只允许改其他助手；`update_assistant` 的数组字段是 upsert，只有 `replace_*` 才清空；长文本走本地文件路径传递。
 - **su 与工具链**：`$PREFIX/su-shim/su` 必须排在工具链 `bin` 之前，否则 `su -c '复合命令'` 会命中 termex 的包装脚本。`SU_COMMAND` / `SU_ARGUMENTS` 继续注入，`su2` 依赖它们。
 - **MCP 开关语义**：服务器「启用」（`McpCommonOptions.enable`）与单个工具开关（`McpTool.enable`）在任何模式下都是硬条件，动态工具只放宽「会话抽屉里选没选」（`includeAll`）。设置 → MCP 详情页的「启用」必须即时写回设置，不能只改页面草稿等「保存」；名称/请求头才走保存。详见历史第 34 节。
+- **动态工具提示词**：`search_tools` 的 description 与 systemPrompt 默认值只存放在 `ToolPromptCatalog.kt` 的两个常量里（`DEFAULT_SEARCH_TOOLS_DESCRIPTION`、`DEFAULT_SEARCH_TOOLS_SYSTEM_PROMPT`），设置页与运行时都引用它们。**不要**再在 `DynamicToolEntries` 里内联一份文案或让 systemPrompt 兜底成空串——那样设置页会展示一段从未下发的规则。详见历史第 36 节。
+- **`read_file` 大小上限**：`readFileLimitBytes`（`-1` = 不限制）与 `readFileOverflowBehavior` 是三套工作区共用的设置，档位在 `READ_FILE_LIMIT_BYTES_OPTIONS`。上限之外始终有一条 8MB 的 OOM 保护线（`MAX_READ_FILE_BYTES`），它不可配置。远端读取必须用 `head -c` 取前缀，别退回 `backend.readText`（其 512KB 上限会卡住高阈值）。详见历史第 35 节。
 
 ### 4.7 消息里的路径链接
 
